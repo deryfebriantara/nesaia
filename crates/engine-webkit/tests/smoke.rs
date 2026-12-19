@@ -68,10 +68,7 @@ fn title_becomes(events: &Rc<RefCell<Vec<PageEvent>>>, title: &str, within: Dura
     spin_until(within, || events.borrow().contains(&PageEvent::TitleChanged(title.into())))
 }
 
-/// Pemblokir bawaan melewati iklan YouTube: tombol "Lewati" diklik, iklan
-/// yang tidak bisa dilewati dibisukan dan dipercepat, lalu keadaan video
-/// pengguna dikembalikan. Hanya di YouTube, dan ikut mati bersama
-/// pengecualian pemblokir.
+/// Hanya klik Lewati saat tersedia dan pemblokir aktif di YouTube.
 fn youtube_ad_skip(engine: &WebKitEngine) {
     const YT: &str = "https://www.youtube.com/watch?v=abc";
     let events: Rc<RefCell<Vec<PageEvent>>> = Rc::default();
@@ -91,19 +88,18 @@ fn youtube_ad_skip(engine: &WebKitEngine) {
     );
     println!("ok: tombol Lewati diklik otomatis di content world terpisah (stealth)");
 
-    // Pre-roll: halaman sudah dalam status ad-showing sejak awal (sebelum state
-    // pengguna sempat tercatat). Setelah iklan selesai, video tidak boleh terkunci mute.
+    // Iklan tanpa tombol Lewati harus diputar secara normal.
     let preroll =
         r#"<title>pre</title><div id="movie_player" class="html5-video-player ad-showing"><video></video></div>"#;
     load_and_wait(&page, &events, preroll, YT);
     spin_until(Duration::from_millis(500), || false);
     let state =
         "(function(){var v=document.querySelector('#movie_player video');return v.playbackRate*10+(v.muted?1:0)})()";
-    assert_eq!(number(&page, &events, state), Some(161.0), "pre-roll ad tidak dibisukan dan dipercepat 16x");
+    assert_eq!(number(&page, &events, state), Some(10.0), "pemutaran pre-roll berubah");
     page.run_script("document.getElementById('movie_player').classList.remove('ad-showing')");
     spin_until(Duration::from_millis(500), || false);
     assert_eq!(number(&page, &events, state), Some(10.0), "video utama terkunci mute setelah pre-roll ad");
-    println!("ok: pre-roll ad mengembalikan suara dan kecepatan 1x tanpa terkunci mute");
+    println!("ok: pre-roll ad mempertahankan suara dan kecepatan 1x tanpa terkunci mute");
 
     // Multi-player + ad-interrupting: preview player di awal DOM tidak boleh
     // menghalangi skip pada #movie_player.
@@ -124,15 +120,11 @@ fn youtube_ad_skip(engine: &WebKitEngine) {
     spin_until(Duration::from_secs(1), || false);
     page.run_script("document.getElementById('movie_player').classList.add('ad-showing')");
     spin_until(Duration::from_secs(1), || false);
-    assert_eq!(
-        number(&page, &events, state),
-        Some(161.0),
-        "iklan tanpa tombol Lewati tidak dibisukan dan dipercepat 16x"
-    );
+    assert_eq!(number(&page, &events, state), Some(15.0), "pemutaran iklan tanpa tombol Lewati berubah");
     page.run_script("document.getElementById('movie_player').classList.remove('ad-showing')");
     spin_until(Duration::from_secs(1), || false);
     assert_eq!(number(&page, &events, state), Some(15.0), "kecepatan 1,5x dan suara pengguna tidak dikembalikan");
-    println!("ok: iklan tanpa tombol Lewati dibisukan dan dipercepat, lalu dikembalikan");
+    println!("ok: iklan tanpa tombol Lewati mempertahankan pengaturan pengguna");
 
     engine.set_blocker_exceptions(&["youtube.com".to_string()]);
     load_and_wait(&page, &events, &fake_player(true, true), YT);
