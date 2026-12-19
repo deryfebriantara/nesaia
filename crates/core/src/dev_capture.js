@@ -235,6 +235,9 @@
     return out;
   }
 
+  // Biarkan API jaringan asli pada halaman pemutar YouTube.
+  if (/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)\.?$/i.test(location.hostname)) return;
+
   var originalFetch = window.fetch;
   if (originalFetch) {
     window.fetch = function (input, init) {

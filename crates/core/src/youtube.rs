@@ -1,30 +1,18 @@
-//! Bantuan khusus YouTube: melanjutkan video dari posisi terakhir dan
-//! melewati iklan video.
+//! Deteksi host YouTube dan pemulihan posisi video.
 
 use url::Url;
 
 /// Script yang mengembalikan posisi video pertama di halaman (detik), atau null.
 pub const VIDEO_TIME_JS: &str = "(function(){var v=document.querySelector('video');return v?v.currentTime:null;})()";
 
-/// Script pemblokir bawaan yang melewati iklan video YouTube. Dipasang di
-/// setiap halaman di content world terpisah (`AD_SKIP_WORLD`); script sendiri
-/// yang membatasi diri ke domain YouTube.
-pub const AD_SKIP_JS: &str = include_str!("youtube_ad_skip.js");
-
-/// Nama WKContentWorld terpisah untuk script skip iklan YouTube, supaya state
-/// dan helper-nya tidak terlihat oleh script halaman YouTube.
-pub const AD_SKIP_WORLD: &str = "mb-ad-skip";
-
 const HOSTS: [&str; 3] = ["youtube.com", "www.youtube.com", "m.youtube.com"];
-const STEALTH_DOMAINS: [&str; 3] = ["youtube.com", "youtube-nocookie.com", "youtu.be"];
+const YOUTUBE_DOMAINS: [&str; 3] = ["youtube.com", "youtube-nocookie.com", "youtu.be"];
 
-/// Host milik YouTube (termasuk subdomain seperti `www.`, `m.`, `music.`) yang
-/// memakai mode stealth: daftar aturan jaringan/kosmetik EasyList dilepas agar
-/// anti-adblock YouTube tidak terpicu, sementara `AD_SKIP_JS` tetap berjalan.
+/// Domain yang dikecualikan dari pemblokiran untuk kompatibilitas pemutar.
 pub fn is_youtube_host(host: &str) -> bool {
     let host = crate::blocking::normalize_host(host);
     let host = host.trim_end_matches('.');
-    STEALTH_DOMAINS.iter().any(|d| host == *d || host.strip_suffix(d).is_some_and(|rest| rest.ends_with('.')))
+    YOUTUBE_DOMAINS.iter().any(|d| host == *d || host.strip_suffix(d).is_some_and(|rest| rest.ends_with('.')))
 }
 
 /// Halaman tonton YouTube (`/watch?v=...`).
@@ -87,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_youtube_stealth_hosts() {
+    fn detects_youtube_hosts() {
         for h in [
             "youtube.com",
             "www.youtube.com",

@@ -34,19 +34,6 @@ fn spin_until(timeout: Duration, mut done: impl FnMut() -> bool) -> bool {
     false
 }
 
-/// Halaman tiruan player YouTube. Tombol skip mengganti judul saat diklik.
-fn fake_player(ad_showing: bool, skip_button: bool) -> String {
-    let class = if ad_showing { "html5-video-player ad-showing" } else { "html5-video-player" };
-    let button = if skip_button {
-        r#"<button class="ytp-skip-ad-button" onclick="document.title='skipped'">Skip</button>"#
-    } else {
-        ""
-    };
-    format!(
-        r#"<title>start</title><div id="movie_player" class="{class}"><video></video><div class="video-ads ytp-ad-module">{button}</div></div>"#
-    )
-}
-
 fn load_and_wait(page: &engine_webkit::WebKitPage, events: &Rc<RefCell<Vec<PageEvent>>>, html: &str, base: &str) {
     events.borrow_mut().clear();
     page.load_html(html, &Url::parse(base).unwrap());
@@ -68,77 +55,18 @@ fn title_becomes(events: &Rc<RefCell<Vec<PageEvent>>>, title: &str, within: Dura
     spin_until(within, || events.borrow().contains(&PageEvent::TitleChanged(title.into())))
 }
 
-/// Hanya klik Lewati saat tersedia dan pemblokir aktif di YouTube.
-fn youtube_ad_skip(engine: &WebKitEngine) {
-    const YT: &str = "https://www.youtube.com/watch?v=abc";
+fn youtube_playback(engine: &WebKitEngine) {
     let events: Rc<RefCell<Vec<PageEvent>>> = Rc::default();
     let sink = events.clone();
     let page = engine.create_page(&StoreRef::Default, Box::new(move |e| sink.borrow_mut().push(e)));
-
-    load_and_wait(&page, &events, &fake_player(true, true), "https://example.com/");
-    assert!(!title_becomes(&events, "skipped", Duration::from_secs(2)), "skip iklan aktif di luar YouTube");
-    println!("ok: skip iklan tidak aktif di luar YouTube");
-
-    load_and_wait(&page, &events, &fake_player(true, true), YT);
-    assert!(title_becomes(&events, "skipped", Duration::from_secs(3)), "tombol Lewati tidak diklik");
-    assert_eq!(
-        evaluate(&page, "typeof window.__mbAdSkip").unwrap(),
-        "undefined",
-        "script skip iklan tidak boleh terlihat oleh script halaman YouTube"
-    );
-    println!("ok: tombol Lewati diklik otomatis di content world terpisah (stealth)");
-
-    // Iklan tanpa tombol Lewati harus diputar secara normal.
-    let preroll =
-        r#"<title>pre</title><div id="movie_player" class="html5-video-player ad-showing"><video></video></div>"#;
-    load_and_wait(&page, &events, preroll, YT);
-    spin_until(Duration::from_millis(500), || false);
-    let state =
-        "(function(){var v=document.querySelector('#movie_player video');return v.playbackRate*10+(v.muted?1:0)})()";
-    assert_eq!(number(&page, &events, state), Some(10.0), "pemutaran pre-roll berubah");
-    page.run_script("document.getElementById('movie_player').classList.remove('ad-showing')");
-    spin_until(Duration::from_millis(500), || false);
-    assert_eq!(number(&page, &events, state), Some(10.0), "video utama terkunci mute setelah pre-roll ad");
-    println!("ok: pre-roll ad mempertahankan suara dan kecepatan 1x tanpa terkunci mute");
-
-    // Multi-player + ad-interrupting: preview player di awal DOM tidak boleh
-    // menghalangi skip pada #movie_player.
-    let multi = r#"<title>multi</title>
-        <div id="inline-preview-player" class="html5-video-player"><video></video></div>
-        <div id="movie_player" class="html5-video-player ad-interrupting"><video></video>
-          <div class="video-ads ytp-ad-module"><button id="skip-button:1" onclick="document.title='multi-skipped'">Skip</button></div>
-        </div>"#;
-    load_and_wait(&page, &events, multi, YT);
-    assert!(
-        title_becomes(&events, "multi-skipped", Duration::from_secs(3)),
-        "skip gagal saat ada preview player sebelum #movie_player atau kelas ad-interrupting"
-    );
-    println!("ok: multi-player (#inline-preview-player + #movie_player) dan ad-interrupting");
-
-    load_and_wait(&page, &events, &fake_player(false, false), YT);
-    page.run_script("var v=document.querySelector('video');v.playbackRate=1.5;v.muted=false;");
-    spin_until(Duration::from_secs(1), || false);
-    page.run_script("document.getElementById('movie_player').classList.add('ad-showing')");
-    spin_until(Duration::from_secs(1), || false);
-    assert_eq!(number(&page, &events, state), Some(15.0), "pemutaran iklan tanpa tombol Lewati berubah");
-    page.run_script("document.getElementById('movie_player').classList.remove('ad-showing')");
-    spin_until(Duration::from_secs(1), || false);
-    assert_eq!(number(&page, &events, state), Some(15.0), "kecepatan 1,5x dan suara pengguna tidak dikembalikan");
-    println!("ok: iklan tanpa tombol Lewati mempertahankan pengaturan pengguna");
-
-    engine.set_blocker_exceptions(&["youtube.com".to_string()]);
-    load_and_wait(&page, &events, &fake_player(true, true), YT);
-    assert!(
-        !title_becomes(&events, "skipped", Duration::from_secs(2)),
-        "skip iklan tetap aktif saat pemblokir dimatikan untuk YouTube"
-    );
-    engine.set_blocker_exceptions(&[]);
-    load_and_wait(&page, &events, &fake_player(true, true), YT);
-    assert!(
-        title_becomes(&events, "skipped", Duration::from_secs(3)),
-        "skip iklan tidak aktif lagi setelah pengecualian dicabut"
-    );
-    println!("ok: skip iklan ikut pengecualian pemblokir");
+    let html = r#"<title>start</title><div class="html5-video-player ad-showing"><video></video>
+        <button class="ytp-skip-ad-button" onclick="document.title='skipped'">Skip</button></div>"#;
+    load_and_wait(&page, &events, html, "https://www.youtube.com/watch?v=abc");
+    assert!(!title_becomes(&events, "skipped", Duration::from_secs(2)));
+    assert_eq!(evaluate(&page, "document.title").unwrap(), "start");
+    assert_eq!(evaluate(&page, "[fetch, XMLHttpRequest.prototype.send, navigator.sendBeacon].every(f => String(f).includes('[native code]')) ? 'native' : 'wrapped'").unwrap(), "native");
+    assert_eq!(number(&page, &events, "document.querySelector('video').playbackRate"), Some(1.0));
+    println!("ok: YouTube memakai API jaringan asli dan tombol Lewati manual");
 }
 
 fn evaluate(page: &engine_webkit::WebKitPage, script: &str) -> Result<String, String> {
@@ -2091,7 +2019,7 @@ fn main() {
     println!("ok: WKWebView dibebaskan setelah page dibuat dan dilepas di dalam callback");
     drop(page_a);
 
-    youtube_ad_skip(&engine);
+    youtube_playback(&engine);
     page_scripts(&engine);
     human_interaction_scripts(&engine);
     favicon_candidates(&engine);
@@ -2125,7 +2053,7 @@ fn main() {
     spin_until(Duration::from_secs(3), || false);
     engine.load_blocklists(&base.join("b"));
     spin_until(Duration::from_secs(3), || false);
-    // Verifikasi mode stealth YouTube: aturan content rule list (.mb-smoke-b)
+    // Verifikasi pengecualian YouTube: aturan content rule list (.mb-smoke-b)
     // tetap aktif di situs biasa, tetapi dilepas di youtube.com supaya
     // anti-adblock YouTube tidak terpicu.
     {
@@ -2143,9 +2071,9 @@ fn main() {
         assert_ne!(
             evaluate(&p, "getComputedStyle(document.querySelector('.mb-smoke-b')).display").unwrap(),
             "none",
-            "aturan content blocker seharusnya dilepas di youtube.com (mode stealth)"
+            "aturan content blocker seharusnya dilepas di youtube.com"
         );
-        println!("ok: mode stealth YouTube melepas content rule list sambil tetap aktif di situs lain");
+        println!("ok: pengecualian YouTube melepas content rule list sambil tetap aktif di situs lain");
     }
     let _ = std::fs::remove_dir_all(&base);
     println!("ok: daftar aturan usang dihapus tanpa crash");

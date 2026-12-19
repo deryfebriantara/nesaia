@@ -1,8 +1,5 @@
 //! Content blocker: kompilasi daftar aturan sekali (disimpan WebKit di disk),
 //! lalu pasang ke setiap page kecuali page yang host-nya dikecualikan.
-//! Script skip iklan YouTube ikut dipasang dan dilepas bersama daftar aturan
-//! (lihat `scripts`).
-
 use crate::scripts;
 use block2::RcBlock;
 use browser_core::blocking::host_matches;
@@ -23,19 +20,9 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3))
 }
 
-/// Mode pemblokiran satu page: aturan jaringan/kosmetik EasyList dan script
-/// skip iklan YouTube dapat dinyalakan terpisah (mode stealth YouTube melepas
-/// aturan jaringan supaya anti-adblock tidak terpicu, sambil tetap memasang
-/// script skip iklan di content world terpisah).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BlockMode {
-    pub(crate) rules: bool,
-    pub(crate) ad_skip: bool,
-}
-
 struct Registered {
     controller: Weak<WKUserContentController>,
-    mode: Rc<Cell<BlockMode>>,
+    mode: Rc<Cell<bool>>,
 }
 
 #[derive(Default)]
@@ -51,61 +38,41 @@ impl Blocker {
     }
 
     pub(crate) fn should_block(&self, host: &str) -> bool {
-        !host_matches(host, &self.exceptions.borrow())
-    }
-
-    pub(crate) fn mode_for(&self, host: &str) -> BlockMode {
-        if !self.should_block(host) {
-            return BlockMode { rules: false, ad_skip: false };
-        }
-        if is_youtube_host(host) {
-            BlockMode { rules: false, ad_skip: true }
-        } else {
-            BlockMode { rules: true, ad_skip: true }
-        }
+        !is_youtube_host(host) && !host_matches(host, &self.exceptions.borrow())
     }
 
     /// Mendaftarkan controller page baru. Kembaliannya adalah mode pemblokir
     /// page itu, dipegang navigation delegate.
-    pub(crate) fn register(&self, controller: &WKUserContentController) -> Rc<Cell<BlockMode>> {
-        let mode = Rc::new(Cell::new(BlockMode { rules: true, ad_skip: true }));
+    pub(crate) fn register(&self, controller: &WKUserContentController) -> Rc<Cell<bool>> {
+        let mode = Rc::new(Cell::new(true));
         for list in self.lists.borrow().iter() {
             unsafe { controller.addContentRuleList(list) };
         }
-        scripts::install(controller, true);
+        scripts::install(controller);
         let mut pages = self.pages.borrow_mut();
         pages.retain(|p| p.controller.load().is_some());
         pages.push(Registered { controller: Weak::from(controller), mode: mode.clone() });
         mode
     }
 
-    /// Menerapkan mode pemblokiran baru untuk satu page; hanya mengubah daftar
-    /// aturan atau script pengguna yang statusnya benar-benar berubah.
-    pub(crate) fn apply(&self, controller: &WKUserContentController, current: &Cell<BlockMode>, next: BlockMode) {
-        let prev = current.get();
-        if prev == next {
+    pub(crate) fn apply(&self, controller: &WKUserContentController, current: &Cell<bool>, next: bool) {
+        if current.replace(next) == next {
             return;
         }
-        current.set(next);
-        if prev.rules != next.rules {
-            unsafe {
-                if next.rules {
-                    for list in self.lists.borrow().iter() {
-                        controller.addContentRuleList(list);
-                    }
-                } else {
-                    controller.removeAllContentRuleLists();
+        unsafe {
+            if next {
+                for list in self.lists.borrow().iter() {
+                    controller.addContentRuleList(list);
                 }
+            } else {
+                controller.removeAllContentRuleLists();
             }
-        }
-        if prev.ad_skip != next.ad_skip {
-            scripts::install(controller, next.ad_skip);
         }
     }
 
     fn add_ready_list(&self, list: Retained<WKContentRuleList>) {
         for page in self.pages.borrow().iter() {
-            if let (Some(controller), true) = (page.controller.load(), page.mode.get().rules) {
+            if let (Some(controller), true) = (page.controller.load(), page.mode.get()) {
                 unsafe { controller.addContentRuleList(&list) };
             }
         }
@@ -207,17 +174,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mode_for_uses_stealth_on_youtube_and_respects_exceptions() {
+    fn exempts_youtube_and_user_exceptions() {
         let blocker = Blocker::default();
-        assert_eq!(blocker.mode_for("example.com"), BlockMode { rules: true, ad_skip: true });
-        assert_eq!(blocker.mode_for("www.youtube.com"), BlockMode { rules: false, ad_skip: true });
-        assert_eq!(blocker.mode_for("m.youtube.com"), BlockMode { rules: false, ad_skip: true });
-        assert_eq!(blocker.mode_for("music.youtube.com"), BlockMode { rules: false, ad_skip: true });
-        assert_eq!(blocker.mode_for("www.youtube-nocookie.com"), BlockMode { rules: false, ad_skip: true });
+        assert!(blocker.should_block("example.com"));
+        assert!(!blocker.should_block("www.youtube.com"));
+        assert!(!blocker.should_block("m.youtube.com"));
+        assert!(!blocker.should_block("music.youtube.com"));
+        assert!(!blocker.should_block("www.youtube-nocookie.com"));
 
         blocker.set_exceptions(&["youtube.com".into(), "example.com".into()]);
-        assert_eq!(blocker.mode_for("www.youtube.com"), BlockMode { rules: false, ad_skip: false });
-        assert_eq!(blocker.mode_for("example.com"), BlockMode { rules: false, ad_skip: false });
-        assert_eq!(blocker.mode_for("news.ycombinator.com"), BlockMode { rules: true, ad_skip: true });
+        assert!(!blocker.should_block("www.youtube.com"));
+        assert!(!blocker.should_block("example.com"));
+        assert!(blocker.should_block("news.ycombinator.com"));
     }
 }

@@ -1,16 +1,10 @@
 //! Script pengguna yang dipasang di setiap page:
 //! - pencatat console dan network untuk alat developer, selalu;
-//! - skip iklan YouTube, hanya selama pemblokir aktif untuk page itu;
 //! - penangkap login untuk pengelola password dan pelacak teks yang belum
 //!   dikirim, di content world terpisah.
-//!
-//! WKUserContentController tidak punya API publik untuk melepas satu script,
-//! jadi setiap perubahan memasang ulang seluruh set.
-
 use browser_core::drafts::{DRAFT_WORLD, TRACKER};
 use browser_core::page_scripts::DEV_CAPTURE;
 use browser_core::password_scripts::{CAPTURE, PASSWORD_WORLD};
-use browser_core::youtube::{AD_SKIP_JS, AD_SKIP_WORLD};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_foundation::NSString;
 use objc2_web_kit::{WKContentWorld, WKUserContentController, WKUserScript, WKUserScriptInjectionTime};
@@ -47,12 +41,9 @@ fn add_isolated(controller: &WKUserContentController, source: &str, world_name: 
 
 /// Memasang ulang semua script pengguna page. Berlaku untuk dokumen
 /// berikutnya yang dimuat.
-pub(crate) fn install(controller: &WKUserContentController, ad_skip: bool) {
+pub(crate) fn install(controller: &WKUserContentController) {
     unsafe { controller.removeAllUserScripts() };
     add(controller, DEV_CAPTURE, WKUserScriptInjectionTime::AtDocumentStart, true);
     add_isolated(controller, CAPTURE, PASSWORD_WORLD, false);
     add_isolated(controller, TRACKER, DRAFT_WORLD, false);
-    if ad_skip {
-        add_isolated(controller, AD_SKIP_JS, AD_SKIP_WORLD, false);
-    }
 }

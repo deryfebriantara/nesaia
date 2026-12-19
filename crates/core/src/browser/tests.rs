@@ -624,6 +624,15 @@ fn title_and_url_events_update_tab_and_dirty_session() {
 }
 
 #[test]
+fn youtube_is_exempt_without_changing_user_settings() {
+    let (mut b, _, t0) = setup(None);
+    assert!(b.navigate("https://www.youtube.com/watch?v=abc", t0));
+    assert!(b.active_host_excepted());
+    assert_eq!(b.toggle_blocker_exception(), None);
+    assert!(b.settings().blocker_exceptions.is_empty());
+}
+
+#[test]
 fn toggle_exception_updates_settings_engine_and_reloads() {
     let (mut b, log, t0) = setup(None);
     assert!(b.navigate("https://www.detik.com/x", t0));
