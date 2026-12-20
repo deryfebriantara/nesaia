@@ -60,13 +60,29 @@ fn youtube_playback(engine: &WebKitEngine) {
     let sink = events.clone();
     let page = engine.create_page(&StoreRef::Default, Box::new(move |e| sink.borrow_mut().push(e)));
     let html = r#"<title>start</title><div class="html5-video-player ad-showing"><video></video>
-        <button class="ytp-skip-ad-button" onclick="document.title='skipped'">Skip</button></div>"#;
+        <button class="ytp-skip-ad-button" onclick="document.title='skipped'">Skip</button></div>
+        <script>var ytInitialPlayerResponse = {"adPlacements":[1],"playerAds":[1],"videoDetails":{"videoId":"abc"}};</script>"#;
     load_and_wait(&page, &events, html, "https://www.youtube.com/watch?v=abc");
     assert!(!title_becomes(&events, "skipped", Duration::from_secs(2)));
     assert_eq!(evaluate(&page, "document.title").unwrap(), "start");
-    assert_eq!(evaluate(&page, "[fetch, XMLHttpRequest.prototype.send, navigator.sendBeacon].every(f => String(f).includes('[native code]')) ? 'native' : 'wrapped'").unwrap(), "native");
+    assert_eq!(
+        evaluate(&page, "[fetch, XMLHttpRequest.prototype.send, navigator.sendBeacon, console.log, JSON.parse, Response.prototype.json].every(f => String(f).includes('[native code]')) ? 'native' : 'wrapped'").unwrap(),
+        "native"
+    );
     assert_eq!(number(&page, &events, "document.querySelector('video').playbackRate"), Some(1.0));
-    println!("ok: YouTube memakai API jaringan asli dan tombol Lewati manual");
+    // Data iklan dipangkas dari respons pemutar: data awal halaman, JSON.parse
+    // (XHR), dan Response.json (fetch /youtubei/v1/player).
+    assert_eq!(evaluate(&page, "Object.keys(ytInitialPlayerResponse).join(',')").unwrap(), "videoDetails");
+    assert_eq!(
+        evaluate(&page, r#"Object.keys(JSON.parse('{"adPlacements":[1],"adSlots":[1],"playerAds":[1],"videoDetails":{}}')).join(',')"#).unwrap(),
+        "videoDetails"
+    );
+    page.evaluate(
+        r#"void new Response('{"adSlots":[1],"playabilityStatus":{}}').json().then(j => document.title = Object.keys(j).join(','))"#,
+        Box::new(|_| {}),
+    );
+    assert!(title_becomes(&events, "playabilityStatus", Duration::from_secs(2)), "Response.json tidak dipangkas");
+    println!("ok: YouTube memakai API jaringan asli, iklan dipangkas dari respons pemutar");
 }
 
 fn evaluate(page: &engine_webkit::WebKitPage, script: &str) -> Result<String, String> {

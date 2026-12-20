@@ -581,7 +581,7 @@ impl AppState {
             self.ui.card.set_progress(nav.loading && !nav.blank, nav.progress, !active_changed);
         }
         if has(UiChange::Nav) || active_changed || has(UiChange::Settings) {
-            self.ui.sidebar.update_blocker(self.blocker_menu_state(), self.browser.borrow().active_is_youtube());
+            self.ui.sidebar.update_blocker(self.blocker_menu_state());
         }
         if has(UiChange::Settings) && !self.private {
             let settings = self.browser.borrow().settings().clone();

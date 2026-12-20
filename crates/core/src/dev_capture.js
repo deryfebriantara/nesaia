@@ -6,6 +6,11 @@
 // jumlah serta ukurannya supaya tetap hemat memory.
 (function () {
   if (window.__mbDev) return;
+  // Di halaman YouTube API asli halaman (console, fetch, XHR, sendBeacon) tidak
+  // dibungkus: fungsi yang tidak lagi "[native code]" adalah salah satu sinyal
+  // yang dipakai deteksi anti-adblock. Error dan unhandled rejection tetap
+  // dicatat lewat event listener.
+  var youtube = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)\.?$/i.test(location.hostname);
   var MAX_LOGS = 300, MAX_NET = 200, MAX_TEXT = 4000, MAX_STACK = 4000, MAX_BODY = 65536;
   var local = location.protocol === 'file:' ||
     /^(localhost|127(\.\d+){3}|\[::1\]|.+\.localhost|.+\.local|.+\.test|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/.test(location.hostname);
@@ -110,6 +115,7 @@
   }
 
   ['log', 'info', 'warn', 'error', 'debug', 'dir', 'table'].forEach(function (level) {
+    if (youtube) return;
     var original = console[level];
     if (typeof original !== 'function') return;
     var mapped = (level === 'dir' || level === 'table') ? 'log' : level;
@@ -119,7 +125,7 @@
     };
   });
   var origClear = console.clear;
-  if (typeof origClear === 'function') {
+  if (!youtube && typeof origClear === 'function') {
     console.clear = function () {
       try { dev.clearLogs(); } catch (e) {}
       return origClear.apply(this, arguments);
@@ -235,8 +241,7 @@
     return out;
   }
 
-  // Biarkan API jaringan asli pada halaman pemutar YouTube.
-  if (/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)\.?$/i.test(location.hostname)) return;
+  if (youtube) return;
 
   var originalFetch = window.fetch;
   if (originalFetch) {

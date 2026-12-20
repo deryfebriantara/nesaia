@@ -537,7 +537,7 @@ define_class!(
             }
             let blocker = state.blocker_menu_state();
             item.setState(if blocker == Some(true) { NSControlStateValueOn } else { NSControlStateValueOff });
-            Bool::new(blocker.is_some() && !state.browser.borrow().active_is_youtube())
+            Bool::new(blocker.is_some())
         }
     }
 
