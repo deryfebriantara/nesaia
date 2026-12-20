@@ -12,7 +12,7 @@ use crate::spaces_file::{SpaceMeta, SpacesFile, StoreRef, new_store_uuid};
 use crate::suggest::TabCandidate;
 pub use crate::tabs::ZOOM_STEPS;
 use crate::tabs::{Closed, ClosedTab, PendingVisit, Tab, TabId, TabIdGen, TabKind, TabList, Url};
-use crate::youtube::{VIDEO_TIME_JS, is_youtube_host, is_youtube_watch, with_resume_time};
+use crate::youtube::{VIDEO_TIME_JS, is_youtube_watch, with_resume_time};
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1351,13 +1351,9 @@ impl<E: Engine> Browser<E> {
         tab.url.as_ref()?.host_str().map(normalize_host)
     }
 
-    pub fn active_is_youtube(&self) -> bool {
-        self.active_host().is_some_and(|h| is_youtube_host(&h))
-    }
-
     /// Apakah pemblokir dimatikan untuk host tab aktif (untuk centang menu).
     pub fn active_host_excepted(&self) -> bool {
-        self.active_host().is_some_and(|h| is_youtube_host(&h) || host_matches(&h, &self.settings.blocker_exceptions))
+        self.active_host().is_some_and(|h| host_matches(&h, &self.settings.blocker_exceptions))
     }
 
     /// Mengubah pengaturan; perubahannya disimpan oleh UI (`UiChange::Settings`).
@@ -1371,9 +1367,6 @@ impl<E: Engine> Browser<E> {
     /// `None` kalau tab aktif tidak punya host.
     pub fn toggle_blocker_exception(&mut self) -> Option<bool> {
         let host = self.active_host()?;
-        if is_youtube_host(&host) {
-            return None;
-        }
         let list = &mut self.settings.blocker_exceptions;
         let excepted = if host_matches(&host, list) {
             // Hapus semua entri yang menaungi host ini (host sendiri atau domain induknya).

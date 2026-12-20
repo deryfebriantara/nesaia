@@ -1,14 +1,23 @@
-//! Deteksi host YouTube dan pemulihan posisi video.
+//! Bantuan khusus YouTube: deteksi host, pemulihan posisi video, dan script
+//! pemangkas iklan pemutar.
 
 use url::Url;
 
 /// Script yang mengembalikan posisi video pertama di halaman (detik), atau null.
 pub const VIDEO_TIME_JS: &str = "(function(){var v=document.querySelector('video');return v?v.currentTime:null;})()";
 
+/// Script pemblokir iklan YouTube: memangkas `adPlacements`, `adSlots`, dan
+/// `playerAds` dari respons pemutar (JSON.parse, Response.json, dan
+/// `ytInitialPlayerResponse`) sehingga iklan tidak pernah dijadwalkan. Harus
+/// dipasang di main world pada awal dokumen; script sendiri yang membatasi diri
+/// ke domain YouTube.
+pub const AD_PRUNE_JS: &str = include_str!("youtube_ad_prune.js");
+
 const HOSTS: [&str; 3] = ["youtube.com", "www.youtube.com", "m.youtube.com"];
 const YOUTUBE_DOMAINS: [&str; 3] = ["youtube.com", "youtube-nocookie.com", "youtu.be"];
 
-/// Domain yang dikecualikan dari pemblokiran untuk kompatibilitas pemutar.
+/// Domain YouTube. Daftar aturan EasyList tidak pernah dipasang di sini (request
+/// iklan yang gagal memicu anti-adblock); iklan dilewati lewat `AD_PRUNE_JS`.
 pub fn is_youtube_host(host: &str) -> bool {
     let host = crate::blocking::normalize_host(host);
     let host = host.trim_end_matches('.');

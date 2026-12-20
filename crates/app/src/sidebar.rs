@@ -478,7 +478,7 @@ impl Sidebar {
 
     /// Memperbarui ikon perisai pemblokir di footer: `None` untuk tab kosong,
     /// `Some(true)` bila dimatikan untuk situs ini, `Some(false)` bila aktif.
-    pub fn update_blocker(&self, excepted: Option<bool>, youtube: bool) {
+    pub fn update_blocker(&self, excepted: Option<bool>) {
         match excepted {
             None => {
                 self.blocker_btn.setImage(Some(&self.shield_on_icon));
@@ -490,12 +490,9 @@ impl Sidebar {
                 self.blocker_btn.setImage(Some(&self.shield_off_icon));
                 self.blocker_btn
                     .setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.76, 0.42, 0.95)));
-                self.blocker_btn.setToolTip(Some(&NSString::from_str(if youtube {
-                    "Blocker Disabled for YouTube Playback"
-                } else {
-                    "Blocker Disabled for This Site (Click to Enable)"
-                })));
-                self.blocker_btn.set_active_enabled(!youtube);
+                self.blocker_btn
+                    .setToolTip(Some(&NSString::from_str("Blocker Disabled for This Site (Click to Enable)")));
+                self.blocker_btn.set_active_enabled(true);
             }
             Some(false) => {
                 self.blocker_btn.setImage(Some(&self.shield_on_icon));

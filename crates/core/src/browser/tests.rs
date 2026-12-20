@@ -624,11 +624,14 @@ fn title_and_url_events_update_tab_and_dirty_session() {
 }
 
 #[test]
-fn youtube_is_exempt_without_changing_user_settings() {
+fn youtube_blocker_follows_the_per_site_toggle() {
     let (mut b, _, t0) = setup(None);
     assert!(b.navigate("https://www.youtube.com/watch?v=abc", t0));
+    assert!(!b.active_host_excepted());
+    assert_eq!(b.toggle_blocker_exception(), Some(true));
     assert!(b.active_host_excepted());
-    assert_eq!(b.toggle_blocker_exception(), None);
+    assert_eq!(b.settings().blocker_exceptions, vec!["youtube.com".to_string()]);
+    assert_eq!(b.toggle_blocker_exception(), Some(false));
     assert!(b.settings().blocker_exceptions.is_empty());
 }
 
