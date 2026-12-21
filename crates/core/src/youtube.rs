@@ -13,6 +13,11 @@ pub const VIDEO_TIME_JS: &str = "(function(){var v=document.querySelector('video
 /// ke domain YouTube.
 pub const AD_PRUNE_JS: &str = include_str!("youtube_ad_prune.js");
 
+/// Script yang menyembunyikan kartu bersponsor YouTube di luar pemutar. Hanya
+/// menambah CSS, jadi dipasang di content world terpisah (`AD_HIDE_WORLD`).
+pub const AD_HIDE_JS: &str = include_str!("youtube_ad_hide.js");
+pub const AD_HIDE_WORLD: &str = "mb-ad-hide";
+
 const HOSTS: [&str; 3] = ["youtube.com", "www.youtube.com", "m.youtube.com"];
 const YOUTUBE_DOMAINS: [&str; 3] = ["youtube.com", "youtube-nocookie.com", "youtu.be"];
 

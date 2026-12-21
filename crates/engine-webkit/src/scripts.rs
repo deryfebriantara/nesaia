@@ -1,6 +1,6 @@
 //! Script pengguna yang dipasang di setiap page:
-//! - pemangkas iklan pemutar YouTube di main world, hanya selama pemblokir
-//!   aktif untuk page itu;
+//! - pemangkas iklan pemutar YouTube di main world dan penyembunyi kartu
+//!   bersponsornya, hanya selama pemblokir aktif untuk page itu;
 //! - pencatat console dan network untuk alat developer, selalu;
 //! - penangkap login untuk pengelola password dan pelacak teks yang belum
 //!   dikirim, di content world terpisah.
@@ -11,7 +11,7 @@
 use browser_core::drafts::{DRAFT_WORLD, TRACKER};
 use browser_core::page_scripts::DEV_CAPTURE;
 use browser_core::password_scripts::{CAPTURE, PASSWORD_WORLD};
-use browser_core::youtube::AD_PRUNE_JS;
+use browser_core::youtube::{AD_HIDE_JS, AD_HIDE_WORLD, AD_PRUNE_JS};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_foundation::NSString;
 use objc2_web_kit::{WKContentWorld, WKUserContentController, WKUserScript, WKUserScriptInjectionTime};
@@ -54,6 +54,7 @@ pub(crate) fn install(controller: &WKUserContentController, youtube_ads: bool) {
         // Semua frame, supaya video YouTube yang disematkan ikut terlindungi;
         // dipasang paling awal agar mendahului script pemutar.
         add(controller, AD_PRUNE_JS, WKUserScriptInjectionTime::AtDocumentStart, false);
+        add_isolated(controller, AD_HIDE_JS, AD_HIDE_WORLD, true);
     }
     add(controller, DEV_CAPTURE, WKUserScriptInjectionTime::AtDocumentStart, true);
     add_isolated(controller, CAPTURE, PASSWORD_WORLD, false);

@@ -85,6 +85,43 @@ fn youtube_playback(engine: &WebKitEngine) {
     println!("ok: YouTube memakai API jaringan asli, iklan dipangkas dari respons pemutar");
 }
 
+/// Kartu bersponsor di beranda, hasil pencarian, dan kolom samping YouTube
+/// disembunyikan, termasuk yang muncul setelah halaman dimuat. Video biasa
+/// tetap tampil, dan pengecualian per situs mematikannya.
+fn youtube_sponsored_cards(engine: &WebKitEngine) {
+    const YT: &str = "https://www.youtube.com/watch?v=abc";
+    let events: Rc<RefCell<Vec<PageEvent>>> = Rc::default();
+    let sink = events.clone();
+    let page = engine.create_page(&StoreRef::Default, Box::new(move |e| sink.borrow_mut().push(e)));
+    let html = r#"<title>start</title>
+        <ytd-rich-item-renderer id="promo"><div id="content"><ytd-ad-slot-renderer>Iklan</ytd-ad-slot-renderer></div></ytd-rich-item-renderer>
+        <ytd-rich-item-renderer id="normal"><div id="content">Video</div></ytd-rich-item-renderer>
+        <ytd-watch-next-secondary-results-renderer><ytd-item-section-renderer><div id="contents">
+            <ytd-ad-slot-renderer id="side">Iklan</ytd-ad-slot-renderer><yt-lockup-view-model id="next">Video</yt-lockup-view-model>
+        </div></ytd-item-section-renderer></ytd-watch-next-secondary-results-renderer>
+        <ytd-item-section-renderer id="search"></ytd-item-section-renderer>"#;
+    let hidden = "['#promo','#normal','#side','#next','#late'].map(s => { var e = document.querySelector(s); return e ? getComputedStyle(e).display === 'none' : null; }).join(',')";
+    let add_late = "var e=document.createElement('ytd-ad-slot-renderer');e.id='late';document.getElementById('search').appendChild(e)";
+
+    load_and_wait(&page, &events, html, YT);
+    page.run_script(add_late);
+    let ready = spin_until(Duration::from_secs(3), || evaluate(&page, hidden).unwrap() == "true,false,true,false,true");
+    assert!(ready, "kartu bersponsor belum tersembunyi: {}", evaluate(&page, hidden).unwrap());
+
+    load_and_wait(&page, &events, html, "https://example.com/");
+    page.run_script(add_late);
+    spin_until(Duration::from_millis(500), || false);
+    assert_eq!(evaluate(&page, hidden).unwrap(), "false,false,false,false,false", "gaya YouTube bocor ke situs lain");
+
+    engine.set_blocker_exceptions(&["youtube.com".into()]);
+    load_and_wait(&page, &events, html, YT);
+    page.run_script(add_late);
+    spin_until(Duration::from_millis(500), || false);
+    assert_eq!(evaluate(&page, hidden).unwrap(), "false,false,false,false,false", "pengecualian YouTube diabaikan");
+    engine.set_blocker_exceptions(&[]);
+    println!("ok: kartu bersponsor YouTube disembunyikan, video biasa tidak");
+}
+
 fn evaluate(page: &engine_webkit::WebKitPage, script: &str) -> Result<String, String> {
     let slot: Rc<RefCell<Option<Result<String, String>>>> = Rc::default();
     let sink = slot.clone();
@@ -2036,6 +2073,7 @@ fn main() {
     drop(page_a);
 
     youtube_playback(&engine);
+    youtube_sponsored_cards(&engine);
     page_scripts(&engine);
     human_interaction_scripts(&engine);
     favicon_candidates(&engine);
