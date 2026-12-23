@@ -20,10 +20,13 @@ use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSImage, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
+    NSImage, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName,
     NSScrollView, NSStringDrawing, NSTextField,
 };
-use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSAttributedString, NSDictionary, NSMutableAttributedString, NSNumber, NSPoint, NSRect, NSSize, NSString,
+};
 use objc2_quartz_core::kCACornerCurveContinuous;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -70,6 +73,8 @@ pub struct Sidebar {
     /// Menempelkan sidebar atau mengaktifkan sembunyi otomatis (⌘S).
     toggle: Retained<IconButton>,
     address_box: Retained<PaintView>,
+    /// Garis bawah tipis kolom alamat (pengganti isian pill).
+    address_underline: Retained<PaintView>,
     /// Ikon kontekstual di kiri tampilan alamat (kunci HTTPS, bola dunia, atau cari).
     address_icon: Retained<NSImageView>,
     /// Tampilan alamat satu baris non-editable di sidebar; diklik membuka command bar (mode CurrentTab).
@@ -167,6 +172,50 @@ fn compact_address(url: &str) -> String {
     }
 }
 
+/// Memecah alamat ringkas menjadi (awalan skema, host, sisa) agar host bisa
+/// ditebalkan. Host berakhir di `/`, `?`, atau `#` pertama setelah awalan.
+fn address_parts(shown: &str) -> (&str, &str, &str) {
+    let prefix_len = shown.find("://").map_or(0, |i| i + 3);
+    let (prefix, after) = shown.split_at(prefix_len);
+    let host_len = after.find(['/', '?', '#']).unwrap_or(after.len());
+    let (host, rest) = after.split_at(host_len);
+    (prefix, host, rest)
+}
+
+/// Judul tombol alamat: host semibold putih, sisanya reguler putih redup.
+/// Placeholder (tanpa URL) seluruhnya reguler redup.
+fn address_title(shown: &str, has_url: bool) -> Retained<NSAttributedString> {
+    let (prefix, host, rest) = if has_url { address_parts(shown) } else { (shown, "", "") };
+    let paragraph = NSMutableParagraphStyle::new();
+    paragraph.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    paragraph.setAlignment(objc2_app_kit::NSTextAlignment::Left);
+    let regular = NSFont::systemFontOfSize(13.0);
+    let strong = NSFont::systemFontOfSize_weight(13.0, unsafe { objc2_app_kit::NSFontWeightSemibold });
+    let dim = NSColor::colorWithWhite_alpha(1.0, 0.6);
+    let bright = NSColor::whiteColor();
+    let out = NSMutableAttributedString::new();
+    for (text, is_host) in [(prefix, false), (host, true), (rest, false)] {
+        if text.is_empty() {
+            continue;
+        }
+        let (font, color) = if is_host { (&strong, &bright) } else { (&regular, &dim) };
+        // SAFETY: pasangan kunci dan nilai atribut AppKit valid.
+        let piece = unsafe {
+            let attrs = NSDictionary::<NSString, AnyObject>::from_slices(
+                &[NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName],
+                &[&**font as &AnyObject, &**color as &AnyObject, &*paragraph as &AnyObject],
+            );
+            NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str(text),
+                Some(&attrs),
+            )
+        };
+        out.appendAttributedString(&piece);
+    }
+    Retained::into_super(out)
+}
+
 /// Favicon host baris (true), atau monogram / ikon globe (false).
 fn row_icon(row: &RowInfo, favicons: &Favicons, size: f64) -> (Retained<NSImage>, bool) {
     if let Some(image) = row.host.as_deref().and_then(|h| favicons.image(h)) {
@@ -234,12 +283,10 @@ impl Sidebar {
             view.addSubview(button);
         }
 
-        let address_box = PaintView::pill(
-            mtm,
-            &NSColor::colorWithWhite_alpha(1.0, 0.13),
-            &NSColor::colorWithWhite_alpha(1.0, 0.12),
-            9.0,
-        );
+        // Gaya minimal: tanpa isian, cukup garis bawah tipis; isian samar saat hover.
+        let address_box = PaintView::pill(mtm, &NSColor::clearColor(), &NSColor::clearColor(), 9.0);
+        let address_underline = PaintView::fill(mtm, &NSColor::colorWithWhite_alpha(1.0, 0.10), 0.0);
+        address_box.addSubview(&address_underline);
         let copy_link =
             IconButton::toolbar(mtm, &icons::symbol("link", "Copy Link", 11.5, medium), target, sel!(copyActiveLink:));
         copy_link.setToolTip(Some(&NSString::from_str("Copy Link")));
@@ -249,7 +296,7 @@ impl Sidebar {
         let copy_for_hover = copy_link.clone();
         let has_url_hover = has_url.clone();
         address_box.set_hover_handler(Rc::new(move |inside| {
-            box_for_hover.set_fill(&NSColor::colorWithWhite_alpha(1.0, if inside { 0.19 } else { 0.13 }));
+            box_for_hover.set_fill(&NSColor::colorWithWhite_alpha(1.0, if inside { 0.05 } else { 0.0 }));
             copy_for_hover.setHidden(!(inside && has_url_hover.get()));
         }));
 
@@ -269,7 +316,7 @@ impl Sidebar {
         address_display.setAlignment(objc2_app_kit::NSTextAlignment::Left);
         address_display.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         address_display.setFont(Some(&NSFont::systemFontOfSize(13.0)));
-        address_display.setAlphaValue(0.85);
+        address_display.setAttributedTitle(&address_title("Search or enter address", false));
         address_display.setToolTip(Some(&NSString::from_str("Search or enter address (⌘L)")));
         address_box.addSubview(&address_display);
         address_box.addSubview(&copy_link);
@@ -350,6 +397,7 @@ impl Sidebar {
             claude,
             toggle,
             address_box,
+            address_underline,
             address_icon,
             address_display,
             copy_link,
@@ -426,6 +474,7 @@ impl Sidebar {
         }
         let box_w = (w - 2.0 * PAD).max(0.0);
         self.address_box.setFrame(NSRect::new(NSPoint::new(PAD, address_y), NSSize::new(box_w, ADDRESS_HEIGHT)));
+        self.address_underline.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(box_w, 1.0)));
         self.address_icon.setFrame(NSRect::new(NSPoint::new(10.0, 8.0), NSSize::new(16.0, 16.0)));
         self.copy_link.setFrame(NSRect::new(NSPoint::new((box_w - 26.0).max(0.0), 4.0), NSSize::new(22.0, 24.0)));
         self.address_display.setFrame(NSRect::new(NSPoint::new(30.0, 5.0), NSSize::new((box_w - 58.0).max(0.0), 22.0)));
@@ -477,8 +526,7 @@ impl Sidebar {
         self.address_icon.setImage(Some(icon));
         self.address_icon.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, icon_alpha)));
         let shown = compact_address(url);
-        self.address_display.setTitle(&NSString::from_str(&shown));
-        self.address_display.setAlphaValue(if !has_url { 0.62 } else { 0.90 });
+        self.address_display.setAttributedTitle(&address_title(&shown, has_url));
     }
 
     /// Menandai tombol Ask Claude saat panel percakapan terbuka.
@@ -1080,4 +1128,19 @@ fn space_context_menu(
     menu.addItem(&delete);
 
     menu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn address_parts_splits_host_from_path() {
+        assert_eq!(address_parts("github.com/deryfebriantara"), ("", "github.com", "/deryfebriantara"));
+        assert_eq!(address_parts("example.com"), ("", "example.com", ""));
+        assert_eq!(address_parts("http://example.com/a"), ("http://", "example.com", "/a"));
+        assert_eq!(address_parts("localhost:5173/app"), ("", "localhost:5173", "/app"));
+        assert_eq!(address_parts("example.com?q=1"), ("", "example.com", "?q=1"));
+        assert_eq!(address_parts("file:///Users/x/a.html"), ("file://", "", "/Users/x/a.html"));
+    }
 }
