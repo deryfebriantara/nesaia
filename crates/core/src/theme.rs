@@ -131,6 +131,23 @@ pub fn blend(fg: Rgb, bg: Rgb, alpha: f64) -> Rgb {
     [mix(fg[0], bg[0]), mix(fg[1], bg[1]), mix(fg[2], bg[2])]
 }
 
+/// Latar arang netral tampilan minimal, dari pojok kiri atas ke kanan bawah.
+pub const CHARCOAL: [Rgb; 3] = [[0x12, 0x12, 0x16], [0x15, 0x15, 0x1a], [0x18, 0x17, 0x1d]];
+
+/// Seberapa kuat warna Space mewarnai latar arang (rona tipis).
+pub const TINT: f64 = 0.08;
+
+/// Gradasi latar tampilan minimal: arang yang diberi sedikit warna titik Space,
+/// supaya Space tetap bisa dibedakan sekilas tanpa gradasi berwarna penuh.
+pub fn tinted_stops(t: &Theme) -> [Rgb; 3] {
+    CHARCOAL.map(|c| blend(t.dot, c, TINT))
+}
+
+/// Warna aksen Space (titik tab aktif, garis sidebar, seleksi command bar).
+pub fn accent(t: &Theme) -> Rgb {
+    t.dot
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +193,32 @@ mod tests {
         assert_eq!(theme("cobalt").id, "cobalt");
         assert_eq!(theme("amber").id, "amber");
         assert_eq!(PRESETS.len(), 8);
+    }
+
+    #[test]
+    fn tinted_stops_blend_the_dot_into_charcoal() {
+        assert_eq!(tinted_stops(&PERSONAL), [[0x1d, 0x19, 0x29], [0x20, 0x1c, 0x2c], [0x22, 0x1e, 0x2f]]);
+    }
+
+    #[test]
+    fn every_tinted_stop_passes_for_text_and_secondary_text() {
+        for t in PRESETS.iter().chain(std::iter::once(&PRIVATE)) {
+            for stop in tinted_stops(t) {
+                assert!(contrast_ratio(WHITE, stop) >= 4.5, "{} {:?}", t.id, stop);
+                assert!(contrast_ratio(blend(WHITE, stop, SECONDARY_ALPHA), stop) >= 4.5, "{} {:?}", t.id, stop);
+            }
+        }
+    }
+
+    #[test]
+    fn personal_and_work_tints_differ() {
+        assert_ne!(tinted_stops(&PERSONAL), tinted_stops(&WORK));
+    }
+
+    #[test]
+    fn accent_is_the_space_dot() {
+        for t in PRESETS.iter().chain(std::iter::once(&PRIVATE)) {
+            assert_eq!(accent(t), t.dot);
+        }
     }
 }
