@@ -223,7 +223,7 @@ impl IconButton {
 
     /// Pill kecil bergaya footer (kontainer klik dengan hover, isi ditambah pemanggil).
     pub fn pill_container(mtm: MainThreadMarker, target: &ActionTarget, action: Sel) -> Retained<Self> {
-        let this = Self::base(mtm, 7.5, 0.14, target, action);
+        let this = Self::base(mtm, 7.5, 0.06, target, action);
         this.setTitle(&NSString::new());
         this
     }

@@ -473,7 +473,11 @@ impl Ui {
     /// Warna chrome yang terpasang di layer (pengait uji `chrome_colors`).
     #[cfg(debug_assertions)]
     pub fn chrome_colors(&self) -> serde_json::Value {
-        serde_json::json!({ "backdrop": self.backdrop.layer_hex(), "strip": self.sidebar.strip_hex() })
+        serde_json::json!({
+            "backdrop": self.backdrop.layer_hex(),
+            "strip": self.sidebar.strip_hex(),
+            "spaces": self.sidebar.spaces_colors(),
+        })
     }
 
     #[cfg(debug_assertions)]

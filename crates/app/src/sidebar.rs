@@ -7,7 +7,9 @@ use crate::backdrop::Backdrop;
 use crate::favicons::Favicons;
 use crate::icons::{self, IconButton};
 use crate::layout::CARD_RADIUS;
-use crate::layout::{Frame, SidebarMode, TILE_GAP, TILE_HEIGHT, insertion_index, tile_columns};
+use crate::layout::{
+    Frame, SPACE_GAP, SidebarMode, TILE_GAP, TILE_HEIGHT, insertion_index, space_pill_widths, tile_columns,
+};
 use crate::paint::{DropPhase, PaintView, srgb};
 use crate::sidebar_row::{ROW_HEIGHT, RowStyle, SpaceContext, TabRowView};
 use crate::state::AppState;
@@ -37,8 +39,6 @@ const ADDRESS_HEIGHT: f64 = 32.0;
 const HEADER_HEIGHT: f64 = 24.0;
 const FOOTER_HEIGHT: f64 = 64.0;
 const SPACE_PILL_HEIGHT: f64 = 26.0;
-const SPACE_GAP: f64 = 4.0;
-const SPACE_COLLAPSED_W: f64 = 26.0;
 const SPACE_PLUS_W: f64 = 24.0;
 
 /// Satu pill Space yang sedang tampil di footer (untuk pengujian & layout).
@@ -573,6 +573,30 @@ impl Sidebar {
         for shown in self.rows.borrow().iter() {
             shown.view.set_accent(accent);
         }
+        self.relayout_spaces();
+    }
+
+    /// Warna titik dan label tiap pill Space yang tampil (untuk pengujian).
+    #[cfg(debug_assertions)]
+    pub fn spaces_colors(&self) -> Vec<serde_json::Value> {
+        use crate::paint::hex_alpha;
+        self.space_pills
+            .borrow()
+            .iter()
+            .map(|s| {
+                let (mut dot, mut name, mut label) = (("-".to_string(), 0.0), None, None);
+                for sub in s.view.subviews().iter() {
+                    let any: &AnyObject = &sub;
+                    if let Some(field) = any.downcast_ref::<NSTextField>() {
+                        name = Some(field.stringValue().to_string());
+                        label = field.textColor().map(|c| hex_alpha(&c.CGColor()).0);
+                    } else if let Some(color) = sub.layer().and_then(|l| l.backgroundColor()) {
+                        dot = hex_alpha(&color);
+                    }
+                }
+                serde_json::json!({ "name": name, "dot": dot.0, "dot_alpha": dot.1, "label": label })
+            })
+            .collect()
     }
 
     /// Warna garis aksen yang terpasang di layer (untuk pengujian).
@@ -615,43 +639,10 @@ impl Sidebar {
         let n = spaces.len();
         let active_idx = active_index.min(n - 1);
         let medium = unsafe { objc2_app_kit::NSFontWeightMedium };
-        let regular = unsafe { objc2_app_kit::NSFontWeightRegular };
         let pills_avail = if self.private { box_w } else { (box_w - SPACE_PLUS_W - SPACE_GAP).max(0.0) };
 
-        let expanded_widths: Vec<f64> = spaces
-            .iter()
-            .enumerate()
-            .map(|(i, s)| expanded_space_width(&s.name, !self.private && i < 9, i == active_idx, medium, regular))
-            .collect();
-        let total_gaps = SPACE_GAP * (n.saturating_sub(1) as f64);
-        let total_expanded: f64 = expanded_widths.iter().sum::<f64>() + total_gaps;
-        let collapse_inactive = total_expanded > pills_avail;
-
-        let mut widths: Vec<(f64, bool)> = Vec::with_capacity(n);
-        if !collapse_inactive {
-            for w in expanded_widths {
-                widths.push((w, false));
-            }
-        } else {
-            let inactive_count = n.saturating_sub(1);
-            let mut dot_w = SPACE_COLLAPSED_W;
-            let min_active = 56.0_f64.min(expanded_widths[active_idx]);
-            if inactive_count > 0 {
-                let max_dots = (pills_avail - min_active - total_gaps).max(0.0);
-                if inactive_count as f64 * dot_w > max_dots {
-                    dot_w = (max_dots / inactive_count as f64).clamp(18.0, SPACE_COLLAPSED_W);
-                }
-            }
-            let dots_total = inactive_count as f64 * dot_w;
-            let active_w = (pills_avail - dots_total - total_gaps).clamp(dot_w, expanded_widths[active_idx]);
-            for i in 0..n {
-                if i == active_idx {
-                    widths.push((active_w, active_w <= SPACE_COLLAPSED_W + 2.0));
-                } else {
-                    widths.push((dot_w, true));
-                }
-            }
-        }
+        let active_w = expanded_space_width(&spaces[active_idx].name, medium);
+        let widths = space_pill_widths(active_w, n, active_idx, pills_avail);
 
         let mut shown = Vec::with_capacity(n);
         let mut x = 0.0;
@@ -660,10 +651,12 @@ impl Sidebar {
             let pill = IconButton::pill_container(mtm, &self.target, sel!(switchSpaceById:));
             pill.setTag(space.id as isize);
             pill.setFrame(NSRect::new(NSPoint::new(x, 0.0), NSSize::new(pill_w, SPACE_PILL_HEIGHT)));
-            pill.set_toggled(is_active, Some(&NSColor::colorWithWhite_alpha(1.0, 0.22)));
+            // Gaya minimal: tanpa isian; Space aktif ditandai titik dan nama berwarna aksen.
+            pill.set_toggled(false, None);
 
             let preset = theme::theme(&space.theme);
-            let dot_color = srgb(preset.dot, 1.0);
+            let accent = self.accent.get();
+            let dot_color = if is_active { srgb(accent, 1.0) } else { srgb(preset.dot, 0.5) };
             if collapsed {
                 let dot_side = 9.0;
                 let dot = PaintView::fill(mtm, &dot_color, dot_side / 2.0);
@@ -677,27 +670,14 @@ impl Sidebar {
                 dot.setFrame(NSRect::new(NSPoint::new(7.0, 9.0), NSSize::new(8.0, 8.0)));
                 pill.addSubview(&dot);
 
-                let has_hint = !self.private && i < 9 && pill_w >= 68.0;
-                let hint_space = if has_hint { 22.0 } else { 0.0 };
-                let label_w = (pill_w - 20.0 - hint_space - 6.0).max(0.0);
+                let label_w = (pill_w - 20.0 - 4.0).max(0.0);
                 let label = NSTextField::labelWithString(&NSString::from_str(&space.name), mtm);
-                label.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, if is_active { medium } else { regular })));
-                label.setTextColor(Some(&NSColor::colorWithWhite_alpha(
-                    1.0,
-                    if is_active { 1.0 } else { SECONDARY_ALPHA },
-                )));
+                label.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, medium)));
+                label.setTextColor(Some(&srgb(accent, 1.0)));
                 label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
                 label.setUsesSingleLineMode(true);
                 label.setFrame(NSRect::new(NSPoint::new(20.0, 5.0), NSSize::new(label_w, 16.0)));
                 pill.addSubview(&label);
-
-                if has_hint {
-                    let hint = NSTextField::labelWithString(&NSString::from_str(&format!("⌃{}", i + 1)), mtm);
-                    hint.setFont(Some(&NSFont::systemFontOfSize_weight(10.5, regular)));
-                    hint.setTextColor(Some(&NSColor::colorWithWhite_alpha(1.0, SECONDARY_ALPHA)));
-                    hint.setFrame(NSRect::new(NSPoint::new((pill_w - 23.0).max(20.0), 6.0), NSSize::new(18.0, 14.0)));
-                    pill.addSubview(&hint);
-                }
             }
 
             let tip = if self.private {
@@ -1038,14 +1018,8 @@ impl Sidebar {
     }
 }
 
-fn expanded_space_width(
-    name: &str,
-    has_hint: bool,
-    active: bool,
-    medium: objc2_app_kit::NSFontWeight,
-    regular: objc2_app_kit::NSFontWeight,
-) -> f64 {
-    let font = NSFont::systemFontOfSize_weight(12.0, if active { medium } else { regular });
+fn expanded_space_width(name: &str, medium: objc2_app_kit::NSFontWeight) -> f64 {
+    let font = NSFont::systemFontOfSize_weight(12.0, medium);
     // SAFETY: atribut NSFontAttributeName dengan nilai NSFont valid.
     let text_w = unsafe {
         let attrs = NSDictionary::<NSString, AnyObject>::from_slices(
@@ -1054,8 +1028,8 @@ fn expanded_space_width(
         );
         NSString::from_str(name).sizeWithAttributes(Some(&attrs)).width.ceil()
     };
-    let hint_w = if has_hint { 22.0 } else { 0.0 };
-    (27.0 + text_w.min(110.0) + hint_w).max(52.0)
+    // 20 pt titik di kiri + label (NSTextField butuh ~4 pt sisipan) + 6 pt kanan.
+    (30.0 + text_w.min(110.0)).max(52.0)
 }
 
 /// Menu klik kanan pada pill Space: Rename…, Theme ▸ (8 preset), Delete Space….

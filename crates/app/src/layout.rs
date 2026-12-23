@@ -25,6 +25,9 @@ pub const OVERLAY_TOP: f64 = 2.0;
 pub const TILE_MIN: f64 = 44.0;
 pub const TILE_GAP: f64 = 6.0;
 pub const TILE_HEIGHT: f64 = 34.0;
+/// Jarak antar-pill Space dan lebar pill Space yang diciutkan menjadi titik.
+pub const SPACE_GAP: f64 = 4.0;
+pub const SPACE_COLLAPSED_W: f64 = 26.0;
 
 /// Pusat baris tombol atas sidebar, diukur dari tepi atas sidebar.
 /// `lights_center`: pusat tombol jendela dari tepi atas jendela (None kalau
@@ -133,6 +136,25 @@ pub fn layout(
     };
     let panel = panel.then(|| Frame::new((window_w - INSET - PANEL_WIDTH).max(0.0), INSET, PANEL_WIDTH, inner_h));
     Frames { sidebar: sidebar_frame, card, panel, devtools: devtools_frame }
+}
+
+/// Lebar pill Space di footer sebagai `(lebar, diciutkan)` per Space. Space
+/// non-aktif selalu berupa titik (menyusut sampai 18 pt bila sempit); Space
+/// aktif mendapat sisa ruang sampai `active_w` (lebar nama penuhnya).
+pub fn space_pill_widths(active_w: f64, n: usize, active_idx: usize, avail: f64) -> Vec<(f64, bool)> {
+    let inactive_count = n.saturating_sub(1);
+    let total_gaps = SPACE_GAP * inactive_count as f64;
+    let mut dot_w = SPACE_COLLAPSED_W;
+    if inactive_count > 0 {
+        let min_active = 56.0_f64.min(active_w);
+        let max_dots = (avail - min_active - total_gaps).max(0.0);
+        if inactive_count as f64 * dot_w > max_dots {
+            dot_w = (max_dots / inactive_count as f64).clamp(18.0, SPACE_COLLAPSED_W);
+        }
+    }
+    let dots_total = inactive_count as f64 * dot_w;
+    let active = (avail - dots_total - total_gaps).clamp(dot_w.min(active_w), active_w);
+    (0..n).map(|i| if i == active_idx { (active, active <= SPACE_COLLAPSED_W + 2.0) } else { (dot_w, true) }).collect()
 }
 
 #[cfg(test)]
@@ -248,5 +270,28 @@ mod tests {
     fn sidebar_width_is_clamped() {
         assert_eq!(layout(1280.0, 800.0, SidebarMode::Docked, 100.0, false, None).sidebar.w, 200.0);
         assert_eq!(layout(1280.0, 800.0, SidebarMode::Docked, 500.0, false, None).sidebar.w, 360.0);
+    }
+
+    #[test]
+    fn inactive_spaces_are_always_dots() {
+        assert_eq!(space_pill_widths(90.0, 3, 0, 300.0), vec![(90.0, false), (26.0, true), (26.0, true)]);
+    }
+
+    #[test]
+    fn single_space_is_just_the_active_pill() {
+        assert_eq!(space_pill_widths(90.0, 1, 0, 300.0), vec![(90.0, false)]);
+    }
+
+    #[test]
+    fn active_pill_shrinks_to_fit() {
+        // 2 titik (52) + 2 jarak (8) menyisakan 60 untuk pill aktif.
+        assert_eq!(space_pill_widths(90.0, 3, 1, 120.0), vec![(26.0, true), (60.0, false), (26.0, true)]);
+    }
+
+    #[test]
+    fn many_spaces_shrink_dots_but_not_below_18() {
+        let w = space_pill_widths(90.0, 10, 0, 160.0);
+        assert_eq!(w.len(), 10);
+        assert!(w[1..].iter().all(|&(d, c)| c && d >= 18.0));
     }
 }

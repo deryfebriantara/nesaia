@@ -236,13 +236,15 @@ pub fn handle(state: &Rc<AppState>, action: &str, text: Option<&str>) -> Control
             if target.is_empty() {
                 return err("butuh nama, indeks, atau id:<n> Space");
             }
+            // Pinjaman `browser` harus lepas sebelum switch_space meminjam ulang.
+            let by_name = state.browser.borrow().find_space_by_name(target);
             let switched = if let Some(raw_id) = target.strip_prefix("id:") {
                 let Ok(id) = raw_id.parse::<u64>() else { return err("id space tidak valid") };
                 if state.browser.borrow().space_by_id(id).is_none() {
                     return err("Space tidak ditemukan");
                 }
                 state.switch_space_by_id(id)
-            } else if let Some(idx) = state.browser.borrow().find_space_by_name(target) {
+            } else if let Some(idx) = by_name {
                 state.switch_space(idx)
             } else if let Ok(idx) = target.parse::<usize>() {
                 if idx >= state.browser.borrow().spaces().len() {
