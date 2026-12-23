@@ -5,20 +5,21 @@
 use crate::actions::ActionTarget;
 use crate::command_menu::{self, CommandAction, MenuCommand};
 use crate::icons;
-use crate::paint::PaintView;
+use crate::paint::{PaintView, srgb};
 use crate::state::AppState;
 use block2::RcBlock;
 use browser_core::address_edit::{AddressEdit, Effect, Key};
 use browser_core::suggest::{CommandBarMode, CommandCandidate, Suggestion, SuggestionKind, SuggestionSection};
+use browser_core::theme::{self, Rgb};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication, NSBackingStoreType, NSBox,
     NSBoxType, NSButton, NSColor, NSEvent, NSEventModifierFlags, NSFocusRingType, NSFont, NSImage, NSImageView,
-    NSLineBreakMode, NSText, NSTextAlignment, NSTextField, NSTextView, NSTitlePosition, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
-    NSWindowOrderingMode, NSWindowStyleMask,
+    NSLineBreakMode, NSText, NSTextAlignment, NSTextField, NSTextView, NSTitlePosition,
+    NSUserInterfaceItemIdentification, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSAttributedString, NSDictionary, NSPoint, NSRange, NSRect, NSRunLoop, NSSize, NSString};
 use objc2_quartz_core::kCACornerCurveContinuous;
@@ -228,6 +229,8 @@ struct BarViews {
     rows_view: Retained<NSView>,
     search_icon: Retained<NSImage>,
     globe_icon: Retained<NSImage>,
+    /// Warna aksen Space jendela pemilik, untuk bilah sorotan baris terpilih.
+    accent: Cell<Rgb>,
 }
 
 impl BarViews {
@@ -309,7 +312,18 @@ impl BarViews {
         content.addSubview(&rows_view);
 
         window.setContentView(Some(&content));
-        BarViews { window, background, tint, input_icon, input, divider, rows_view, search_icon, globe_icon }
+        BarViews {
+            window,
+            background,
+            tint,
+            input_icon,
+            input,
+            divider,
+            rows_view,
+            search_icon,
+            globe_icon,
+            accent: Cell::new(theme::accent(&theme::PRESETS[0])),
+        }
     }
 
     fn layout(&self, width: f64, height: f64, list_height: f64) {
@@ -397,12 +411,17 @@ impl BarViews {
                             layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
                         }
                         highlight.setBorderWidth(0.0);
-                        highlight.setFillColor(&NSColor::selectedContentBackgroundColor());
+                        highlight.setFillColor(&NSColor::colorWithWhite_alpha(1.0, 0.06));
                         self.rows_view.addSubview(&highlight);
+                        // Bilah aksen Space di tepi kiri baris terpilih (layer, tanpa bitmap).
+                        let bar = PaintView::fill(mtm, &srgb(self.accent.get(), 1.0), 1.0);
+                        bar.setFrame(NSRect::new(NSPoint::new(SIDE_PADDING, y), NSSize::new(2.0, height)));
+                        bar.setIdentifier(Some(&NSString::from_str("mbAccentBar")));
+                        self.rows_view.addSubview(&bar);
                     }
 
                     let (title_color, detail_color, icon_color) = if chosen {
-                        (NSColor::whiteColor(), NSColor::colorWithWhite_alpha(1.0, 0.85), NSColor::whiteColor())
+                        (NSColor::whiteColor(), NSColor::colorWithWhite_alpha(1.0, 0.7), NSColor::whiteColor())
                     } else {
                         (
                             NSColor::colorWithWhite_alpha(1.0, 0.94),
@@ -538,6 +557,31 @@ impl CommandBar {
         self.open.get()
     }
 
+    /// Sorotan baris terpilih yang tampil: alpha isian dan warna bilah aksen
+    /// (`null` bila bar tertutup), untuk pengait uji `chrome_colors`.
+    #[cfg(debug_assertions)]
+    pub fn highlight_colors(&self) -> serde_json::Value {
+        use crate::paint::hex_alpha;
+        if !self.open.get() {
+            return serde_json::Value::Null;
+        }
+        let views = self.views.borrow();
+        let Some(v) = views.as_ref() else { return serde_json::Value::Null };
+        let mut fill_alpha = None;
+        let mut bar = None;
+        for sub in v.rows_view.subviews().iter() {
+            let any: &AnyObject = &sub;
+            if let Some(b) = any.downcast_ref::<NSBox>()
+                && b.boxType() == NSBoxType::Custom
+            {
+                fill_alpha = Some(hex_alpha(&b.fillColor().CGColor()).1);
+            } else if sub.identifier().is_some_and(|id| id.to_string() == "mbAccentBar") {
+                bar = sub.layer().and_then(|l| l.backgroundColor()).map(|c| hex_alpha(&c).0);
+            }
+        }
+        serde_json::json!({ "fill_alpha": fill_alpha, "bar": bar })
+    }
+
     /// Membuka command bar pada `mode` tertentu (`NewTab` untuk ⌘T, `CurrentTab`
     /// untuk ⌘L / klik tampilan alamat sidebar).
     pub fn open(&self, state: &Rc<AppState>, mode: CommandBarMode) {
@@ -572,6 +616,7 @@ impl CommandBar {
 
         let mut views_slot = self.views.borrow_mut();
         let views = views_slot.get_or_insert_with(|| BarViews::new(state.mtm(), &state.ui.target));
+        views.accent.set(theme::accent(state.ui.theme()));
         views.input_icon.setImage(Some(match mode {
             CommandBarMode::NewTab => &views.search_icon,
             CommandBarMode::CurrentTab => &views.globe_icon,

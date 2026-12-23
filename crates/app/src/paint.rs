@@ -224,6 +224,13 @@ impl PaintView {
         view.setNeedsDisplay(true);
     }
 
+    /// Mengganti warna dan tebal garis tepi tanpa membuat view baru.
+    pub fn set_stroke(&self, color: &NSColor, width: f64) {
+        *self.ivars().stroke.borrow_mut() = Some((color.retain(), width));
+        let view: &NSView = self;
+        view.setNeedsDisplay(true);
+    }
+
     /// Garis tepi bersudut yang tidak menerima klik.
     pub fn outline(mtm: MainThreadMarker, color: &NSColor, width: f64, radius: f64) -> Retained<Self> {
         let ivars = PaintIvars { stroke: RefCell::new(Some((color.retain(), width))), ..PaintIvars::default() };

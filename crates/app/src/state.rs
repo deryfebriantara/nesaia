@@ -74,7 +74,7 @@ fn matches_window(state: &AppState, win: &NSWindow) -> bool {
     false
 }
 
-fn find_window_owner(win: &NSWindow) -> Option<Rc<AppState>> {
+pub fn find_window_owner(win: &NSWindow) -> Option<Rc<AppState>> {
     if let Some(found) = PRIVATE_WINDOWS.with(|list| list.borrow().iter().find(|s| matches_window(s, win)).cloned()) {
         return Some(found);
     }

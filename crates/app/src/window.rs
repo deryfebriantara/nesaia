@@ -111,6 +111,7 @@ impl Ui {
         // Urutan: kartu di bawah sidebar, supaya bayangan kartu tidak
         // menangkap klik di tepi kanan sidebar.
         let card = Card::build(mtm, Some(&target), Some(find_bar));
+        card.set_accent(browser_core::theme::accent(theme));
         root.addSubview(&card.view);
         let devtools_card = Card::build(mtm, None, None);
         devtools_card.view.setHidden(true);
@@ -384,7 +385,6 @@ impl Ui {
     }
 
     /// Tema Space jendela ini (sumber warna aksen command bar dan kartu).
-    #[allow(dead_code)] // sementara: dipakai command bar di tahap 6
     pub fn theme(&self) -> &'static Theme {
         self.backdrop.theme()
     }
@@ -392,6 +392,7 @@ impl Ui {
     pub fn set_theme(&self, theme: &'static Theme, animate: bool) {
         self.backdrop.set_theme(theme, animate);
         self.sidebar.set_theme(theme, animate);
+        self.card.set_accent(browser_core::theme::accent(theme));
     }
 
     pub fn sidebar_mode(&self) -> SidebarMode {
@@ -477,6 +478,7 @@ impl Ui {
             "backdrop": self.backdrop.layer_hex(),
             "strip": self.sidebar.strip_hex(),
             "spaces": self.sidebar.spaces_colors(),
+            "card_accent": self.card.accent_hex(),
         })
     }
 

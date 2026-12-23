@@ -259,14 +259,25 @@ pub fn handle(state: &Rc<AppState>, action: &str, text: Option<&str>) -> Control
             ok(out)
         }
         "window_layout" => ok(window_layout(state)),
-        // Warna chrome terpasang; "key" = jendela aktif (mis. jendela privat), selain itu jendela utama.
+        // Warna chrome terpasang; "private" = jendela privat pertama, selain itu jendela utama.
         "chrome_colors" => {
-            let target = if text == Some("key") {
-                crate::state::active_window_state(state.mtm()).unwrap_or_else(|| state.clone())
+            let target = if text == Some("private") {
+                let app = NSApplication::sharedApplication(state.mtm());
+                let found = app
+                    .windows()
+                    .iter()
+                    .filter_map(|w| crate::state::find_window_owner(&w))
+                    .find(|owner| owner.is_private());
+                match found {
+                    Some(owner) => owner,
+                    None => return err("tidak ada jendela privat"),
+                }
             } else {
                 state.clone()
             };
-            ok(target.ui.chrome_colors())
+            let mut out = target.ui.chrome_colors();
+            out["command_highlight"] = target.command_bar.highlight_colors();
+            ok(out)
         }
         // "<id>": menggambar ulang sidebar seolah kursor diam di tengah baris itu,
         // lalu melaporkan baris yang tombol tutupnya tampil.

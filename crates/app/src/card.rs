@@ -6,11 +6,12 @@ use crate::actions::ActionTarget;
 use crate::find_bar::FindBar;
 use crate::icons;
 use crate::layout::{CARD_RADIUS, Frame};
-use crate::paint::{PaintView, SHADOW_MARGIN};
+use crate::paint::{PaintView, SHADOW_MARGIN, srgb};
 use block2::RcBlock;
+use browser_core::theme::{self, Rgb};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSAutoresizingMaskOptions, NSButton, NSColor, NSColorSpace,
     NSEvent, NSFont, NSImageView, NSLineBreakMode, NSTextAlignment, NSTextField, NSView, NSWorkspace,
@@ -33,6 +34,7 @@ define_class!(
     #[unsafe(super(NSView, objc2_app_kit::NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "MBProgressFill"]
+    #[ivars = Cell<Rgb>]
     struct ProgressFill;
 
     impl ProgressFill {
@@ -60,16 +62,23 @@ define_class!(
 
 impl ProgressFill {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), initWithFrame: NSRect::ZERO] };
+        let this = Self::alloc(mtm).set_ivars(Cell::new(theme::accent(&theme::PRESETS[0])));
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
         this.setWantsLayer(true);
         this.apply_colors();
         this
     }
 
+    /// Mengganti warna aksen Space untuk gradasi progres.
+    fn set_accent(&self, accent: Rgb) {
+        self.ivars().set(accent);
+        self.apply_colors();
+    }
+
     fn apply_colors(&self) {
         let Some(layer) = self.layer() else { return };
         let Ok(gradient) = layer.downcast::<CAGradientLayer>() else { return };
-        let accent = NSColor::controlAccentColor();
+        let accent = srgb(self.ivars().get(), 1.0);
         if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast() {
             unsafe { gradient.setColors(None) };
             gradient.setBackgroundColor(Some(&accent.CGColor()));
@@ -122,6 +131,7 @@ pub struct Card {
     shadow: Retained<PaintView>,
     empty: Retained<PaintView>,
     empty_badge: Retained<PaintView>,
+    empty_icon: Retained<NSImageView>,
     empty_title: Retained<NSTextField>,
     empty_search: Retained<PaintView>,
     empty_search_btn: Retained<NSButton>,
@@ -183,19 +193,15 @@ impl Card {
         empty.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
-        let empty_badge = PaintView::pill(
-            mtm,
-            &NSColor::controlAccentColor().colorWithAlphaComponent(0.14),
-            &NSColor::controlAccentColor().colorWithAlphaComponent(0.24),
-            28.0,
-        );
+        let default_accent = theme::accent(&theme::PRESETS[0]);
+        let empty_badge = PaintView::pill(mtm, &srgb(default_accent, 0.14), &srgb(default_accent, 0.24), 28.0);
         let empty_icon = NSImageView::imageViewWithImage(
             &icons::symbol_fallback("moon.stars.fill", "sparkles", "Nesaia", 24.0, unsafe {
                 objc2_app_kit::NSFontWeightMedium
             }),
             mtm,
         );
-        empty_icon.setContentTintColor(Some(&NSColor::controlAccentColor()));
+        empty_icon.setContentTintColor(Some(&srgb(default_accent, 1.0)));
         empty_icon.setFrame(NSRect::new(NSPoint::new(14.0, 14.0), NSSize::new(28.0, 28.0)));
         empty_badge.addSubview(&empty_icon);
 
@@ -312,6 +318,7 @@ impl Card {
             shadow,
             empty,
             empty_badge,
+            empty_icon,
             empty_title,
             empty_search,
             empty_search_btn,
@@ -381,6 +388,26 @@ impl Card {
 
     /// Memperbarui progress bar di tepi atas kartu. `animate = false` dipakai
     /// saat berpindah tab supaya bar langsung mengikuti tab baru tanpa kedip.
+    /// Warna aksen Space untuk bilah progres dan lencana empty state.
+    pub fn set_accent(&self, accent: Rgb) {
+        self.progress_fill.set_accent(accent);
+        self.empty_badge.set_fill(&srgb(accent, 0.14));
+        self.empty_badge.set_stroke(&srgb(accent, 0.24), 1.0);
+        self.empty_icon.setContentTintColor(Some(&srgb(accent, 1.0)));
+    }
+
+    /// Warna awal gradasi progres yang terpasang di layer (untuk pengujian).
+    #[cfg(debug_assertions)]
+    pub fn accent_hex(&self) -> String {
+        let Some(layer) = self.progress_fill.layer() else { return "-".into() };
+        let Ok(gradient) = layer.downcast::<CAGradientLayer>() else { return "-".into() };
+        if let Some(first) = gradient.colors().and_then(|c| c.firstObject()) {
+            // SAFETY: isi `colors` adalah CGColor yang dijembatani gratis.
+            return crate::paint::hex_alpha(unsafe { &*Retained::as_ptr(&first).cast() }).0;
+        }
+        gradient.backgroundColor().map_or("-".into(), |c| crate::paint::hex_alpha(&c).0)
+    }
+
     pub fn set_progress(&self, loading: bool, progress: f64, animate: bool) {
         let reduce_motion = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         let area_w = self.clip.bounds().size.width;
