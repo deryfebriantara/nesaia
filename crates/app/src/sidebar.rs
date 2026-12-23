@@ -127,6 +127,8 @@ pub struct Sidebar {
     accent_strip: Retained<PaintView>,
     /// Warna aksen Space aktif.
     accent: Cell<Rgb>,
+    /// Aksen yang dicerahkan secukupnya agar teks (nama Space) lolos WCAG AA.
+    accent_text: Cell<Rgb>,
     /// Jendela privat: menyembunyikan tombol Riwayat dan pengelolaan Space.
     private: bool,
 }
@@ -410,6 +412,7 @@ impl Sidebar {
             footer_divider,
             accent_strip,
             accent: Cell::new(accent),
+            accent_text: Cell::new(theme::accent_text(theme)),
             spaces_box,
             new_space_btn,
             space_pills: RefCell::default(),
@@ -572,6 +575,7 @@ impl Sidebar {
         self.overlay_bg.set_theme(theme, animate);
         let accent = theme::accent(theme);
         self.accent.set(accent);
+        self.accent_text.set(theme::accent_text(theme));
         self.accent_strip.set_fill(&srgb(accent, 0.9));
         for shown in self.rows.borrow().iter() {
             shown.view.set_accent(accent);
@@ -676,7 +680,7 @@ impl Sidebar {
                 let label_w = (pill_w - 20.0 - 4.0).max(0.0);
                 let label = NSTextField::labelWithString(&NSString::from_str(&space.name), mtm);
                 label.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, medium)));
-                label.setTextColor(Some(&srgb(accent, 1.0)));
+                label.setTextColor(Some(&srgb(self.accent_text.get(), 1.0)));
                 label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
                 label.setUsesSingleLineMode(true);
                 label.setFrame(NSRect::new(NSPoint::new(20.0, 5.0), NSSize::new(label_w, 16.0)));

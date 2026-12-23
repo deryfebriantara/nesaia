@@ -148,6 +148,28 @@ pub fn accent(t: &Theme) -> Rgb {
     t.dot
 }
 
+/// Latar terburuk di belakang teks sidebar untuk satu tema: stop berona yang
+/// pekat, sidebar overlay (alpha 0,94) di atas latar jendela terang macOS,
+/// dan latar jendela (alpha 0,78) di atas kaca dengan cahaya abu-abu sedang.
+pub fn text_backgrounds(t: &Theme) -> Vec<Rgb> {
+    let stops = tinted_stops(t);
+    let mut out = stops.to_vec();
+    out.extend(stops.iter().map(|s| blend(*s, [0xec, 0xec, 0xec], 0.94)));
+    out.extend(stops.iter().map(|s| blend(*s, [0x80, 0x80, 0x80], 0.78)));
+    out
+}
+
+/// Warna teks beraksen (nama Space aktif): aksen yang dicampur putih sesedikit
+/// mungkin (kelipatan 5%) sampai lolos 4,5:1 di semua `text_backgrounds`.
+pub fn accent_text(t: &Theme) -> Rgb {
+    const WHITE: Rgb = [255, 255, 255];
+    let backgrounds = text_backgrounds(t);
+    (0..=20)
+        .map(|step| blend(WHITE, t.dot, f64::from(step) * 0.05))
+        .find(|text| backgrounds.iter().all(|bg| contrast_ratio(*text, *bg) >= 4.5))
+        .unwrap_or(WHITE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +235,22 @@ mod tests {
     #[test]
     fn personal_and_work_tints_differ() {
         assert_ne!(tinted_stops(&PERSONAL), tinted_stops(&WORK));
+    }
+
+    #[test]
+    fn accent_text_meets_aa_on_every_backdrop() {
+        for t in PRESETS.iter().chain(std::iter::once(&PRIVATE)) {
+            let text = accent_text(t);
+            for bg in text_backgrounds(t) {
+                assert!(contrast_ratio(text, bg) >= 4.5, "{} {:?} on {:?}", t.id, text, bg);
+            }
+        }
+    }
+
+    #[test]
+    fn accent_text_stays_the_accent_when_it_already_passes() {
+        assert_eq!(accent_text(&WORK), WORK.dot);
+        assert_eq!(accent_text(&PERSONAL), [0xaf, 0x89, 0xff]);
     }
 
     #[test]
