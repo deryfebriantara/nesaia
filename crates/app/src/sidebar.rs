@@ -174,8 +174,11 @@ fn compact_address(url: &str) -> String {
 
 /// Memecah alamat ringkas menjadi (awalan skema, host, sisa) agar host bisa
 /// ditebalkan. Host berakhir di `/`, `?`, atau `#` pertama setelah awalan.
+/// `://` hanya dianggap skema bila yang mendahuluinya murni karakter skema;
+/// URL yang diselipkan di jalur/kueri tidak boleh ikut ditebalkan.
 fn address_parts(shown: &str) -> (&str, &str, &str) {
-    let prefix_len = shown.find("://").map_or(0, |i| i + 3);
+    let is_scheme = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b));
+    let prefix_len = shown.find("://").filter(|&i| is_scheme(&shown[..i])).map_or(0, |i| i + 3);
     let (prefix, after) = shown.split_at(prefix_len);
     let host_len = after.find(['/', '?', '#']).unwrap_or(after.len());
     let (host, rest) = after.split_at(host_len);
@@ -1116,5 +1119,23 @@ mod tests {
         assert_eq!(address_parts("localhost:5173/app"), ("", "localhost:5173", "/app"));
         assert_eq!(address_parts("example.com?q=1"), ("", "example.com", "?q=1"));
         assert_eq!(address_parts("file:///Users/x/a.html"), ("file://", "", "/Users/x/a.html"));
+    }
+
+    #[test]
+    fn address_parts_ignores_urls_embedded_after_the_host() {
+        // Host yang ditebalkan harus host situs asli, bukan URL yang diselipkan halaman.
+        assert_eq!(
+            address_parts("evil.example/login?next=https://accounts.google.com/"),
+            ("", "evil.example", "/login?next=https://accounts.google.com/")
+        );
+        assert_eq!(
+            address_parts("www.google.com/url?q=https://bank.example/"),
+            ("", "www.google.com", "/url?q=https://bank.example/")
+        );
+        assert_eq!(
+            address_parts("web.archive.org/web/2024/https://example.com/"),
+            ("", "web.archive.org", "/web/2024/https://example.com/")
+        );
+        assert_eq!(address_parts("evil.example#https://bank.example"), ("", "evil.example", "#https://bank.example"));
     }
 }
