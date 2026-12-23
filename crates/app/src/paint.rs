@@ -2,6 +2,7 @@
 //! wadah yang menjungkir koordinat (atas ke bawah). Semua tampilan disetel
 //! sebagai properti Core Animation, jadi tidak ada bitmap per view.
 
+use browser_core::theme::Rgb;
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -49,6 +50,26 @@ pub struct PaintIvars {
     flipped: Cell<bool>,
     drop: RefCell<Option<DropHandler>>,
     hover: RefCell<Option<HoverHandler>>,
+}
+
+/// Warna sRGB dari komponen 0–255 dengan alpha tertentu.
+pub fn srgb(c: Rgb, alpha: f64) -> Retained<NSColor> {
+    NSColor::colorWithSRGBRed_green_blue_alpha(
+        f64::from(c[0]) / 255.0,
+        f64::from(c[1]) / 255.0,
+        f64::from(c[2]) / 255.0,
+        alpha,
+    )
+}
+
+/// `#rrggbb` (sRGB) dan alpha sebuah CGColor, untuk pengait uji `debug_ui`.
+#[cfg(debug_assertions)]
+pub fn hex_alpha(cg: &objc2_core_graphics::CGColor) -> (String, f64) {
+    let Some(color) = NSColor::colorWithCGColor(cg) else { return ("?".into(), 0.0) };
+    let c = color.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace()).unwrap_or(color);
+    let to = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    let hex = format!("#{:02x}{:02x}{:02x}", to(c.redComponent()), to(c.greenComponent()), to(c.blueComponent()));
+    (hex, (c.alphaComponent() * 100.0).round() / 100.0)
 }
 
 define_class!(

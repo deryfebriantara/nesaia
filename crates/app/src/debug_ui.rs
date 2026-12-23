@@ -257,6 +257,15 @@ pub fn handle(state: &Rc<AppState>, action: &str, text: Option<&str>) -> Control
             ok(out)
         }
         "window_layout" => ok(window_layout(state)),
+        // Warna chrome terpasang; "key" = jendela aktif (mis. jendela privat), selain itu jendela utama.
+        "chrome_colors" => {
+            let target = if text == Some("key") {
+                crate::state::active_window_state(state.mtm()).unwrap_or_else(|| state.clone())
+            } else {
+                state.clone()
+            };
+            ok(target.ui.chrome_colors())
+        }
         // "<id>": menggambar ulang sidebar seolah kursor diam di tengah baris itu,
         // lalu melaporkan baris yang tombol tutupnya tampil.
         "sidebar_rerender_pointer" => {

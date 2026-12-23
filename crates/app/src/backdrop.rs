@@ -2,11 +2,12 @@
 //! `CAGradientLayer` (digambar GPU, tanpa bitmap seukuran jendela). Area
 //! kosongnya bisa diseret untuk memindahkan jendela.
 
-use browser_core::theme::{Rgb, Theme};
+use crate::paint::srgb;
+use browser_core::theme::{self, Theme};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSColor, NSView, NSWorkspace};
+use objc2_app_kit::{NSView, NSWorkspace};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 use objc2_quartz_core::{
     CABasicAnimation, CAGradientLayer, CALayer, CAMediaTiming, CAMediaTimingFunction, CATransaction,
@@ -16,15 +17,6 @@ use std::cell::Cell;
 
 /// Durasi transisi gradasi saat berpindah Space (~200 ms, dilewati saat Reduce Motion).
 const THEME_FADE_SECS: f64 = 0.20;
-
-fn color(c: Rgb, alpha: f64) -> Retained<NSColor> {
-    NSColor::colorWithSRGBRed_green_blue_alpha(
-        f64::from(c[0]) / 255.0,
-        f64::from(c[1]) / 255.0,
-        f64::from(c[2]) / 255.0,
-        alpha,
-    )
-}
 
 /// Titik awal dan akhir gradasi (satuan 0–1, titik nol kiri bawah) untuk
 /// sudut CSS (0 = ke atas, searah jarum jam).
@@ -112,7 +104,8 @@ impl Backdrop {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         if workspace.accessibilityDisplayShouldIncreaseContrast() {
-            let new_bg = color(theme.stops[0], 1.0).CGColor();
+            let stops = theme::tinted_stops(theme);
+            let new_bg = srgb(stops[0], 1.0).CGColor();
             if should_animate && let Some(old_bg) = gradient.backgroundColor() {
                 let anim = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str("backgroundColor")));
                 // SAFETY: CGColor dijembatani gratis (toll-free) ke AnyObject.
@@ -134,7 +127,7 @@ impl Backdrop {
         }
         let alpha =
             if workspace.accessibilityDisplayShouldReduceTransparency() { 1.0 } else { self.ivars().tint_alpha.get() };
-        let cg: Vec<_> = theme.stops.iter().map(|c| color(*c, alpha).CGColor()).collect();
+        let cg: Vec<_> = theme::tinted_stops(theme).iter().map(|c| srgb(*c, alpha).CGColor()).collect();
         // SAFETY: CGColor dijembatani gratis (toll-free) ke objek Objective-C.
         let objects: Vec<&AnyObject> =
             cg.iter().map(|c| unsafe { &*(Retained::as_ptr(c).cast::<AnyObject>()) }).collect();
@@ -167,7 +160,22 @@ impl Backdrop {
         format!("{class} colors={colors} frame={:?}", self.frame())
     }
 
+    /// Warna gradasi (atau warna polos) yang sedang terpasang di layer, untuk pengujian.
     #[cfg(debug_assertions)]
+    pub fn layer_hex(&self) -> Vec<String> {
+        let Some(layer) = self.layer() else { return Vec::new() };
+        let Ok(gradient) = layer.downcast::<CAGradientLayer>() else { return Vec::new() };
+        if let Some(colors) = gradient.colors() {
+            return colors
+                .iter()
+                // SAFETY: isi `colors` adalah CGColor yang dijembatani gratis.
+                .map(|c| crate::paint::hex_alpha(unsafe { &*Retained::as_ptr(&c).cast() }).0)
+                .collect();
+        }
+        gradient.backgroundColor().map(|c| vec![crate::paint::hex_alpha(&c).0]).unwrap_or_default()
+    }
+
+    /// Tema Space yang sedang dipakai latar ini.
     pub fn theme(&self) -> &'static Theme {
         self.ivars().theme.get()
     }

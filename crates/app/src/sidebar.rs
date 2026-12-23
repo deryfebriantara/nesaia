@@ -8,13 +8,13 @@ use crate::favicons::Favicons;
 use crate::icons::{self, IconButton};
 use crate::layout::CARD_RADIUS;
 use crate::layout::{Frame, SidebarMode, TILE_GAP, TILE_HEIGHT, insertion_index, tile_columns};
-use crate::paint::{DropPhase, PaintView};
+use crate::paint::{DropPhase, PaintView, srgb};
 use crate::sidebar_row::{ROW_HEIGHT, RowStyle, SpaceContext, TabRowView};
 use crate::state::AppState;
 use browser_core::sidebar::{RowInfo, SidebarModel};
 use browser_core::spaces_file::SpaceMeta;
 use browser_core::tabs::TabKind;
-use browser_core::theme::{self, SECONDARY_ALPHA, Theme};
+use browser_core::theme::{self, Rgb, SECONDARY_ALPHA, Theme};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, Message, sel};
@@ -118,6 +118,10 @@ pub struct Sidebar {
     interact_off: Retained<NSButton>,
     /// Latar gradasi sidebar saat melayang (overlay); tersembunyi saat menempel.
     overlay_bg: Retained<Backdrop>,
+    /// Garis aksen tipis berwarna Space di bawah baris tombol atas.
+    accent_strip: Retained<PaintView>,
+    /// Warna aksen Space aktif.
+    accent: Cell<Rgb>,
     /// Jendela privat: menyembunyikan tombol Riwayat dan pengelolaan Space.
     private: bool,
 }
@@ -187,6 +191,9 @@ impl Sidebar {
         view.addSubview(&overlay_bg);
         view.setWantsLayer(true);
         view.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
+        let accent = theme::accent(theme);
+        let accent_strip = PaintView::fill(mtm, &srgb(accent, 0.9), 1.0);
+        view.addSubview(&accent_strip);
 
         let medium = unsafe { objc2_app_kit::NSFontWeightMedium };
         let semibold = unsafe { objc2_app_kit::NSFontWeightSemibold };
@@ -350,6 +357,8 @@ impl Sidebar {
             scroll,
             doc,
             footer_divider,
+            accent_strip,
+            accent: Cell::new(accent),
             spaces_box,
             new_space_btn,
             space_pills: RefCell::default(),
@@ -408,6 +417,8 @@ impl Sidebar {
             button.setFrame(NSRect::new(NSPoint::new(x, row_y), NSSize::new(BUTTON, BUTTON)));
         }
         let mut address_y = row_y + BUTTON + 8.0;
+        self.accent_strip
+            .setFrame(NSRect::new(NSPoint::new(PAD, row_y + BUTTON + 3.0), NSSize::new((w - 2.0 * PAD).max(0.0), 2.0)));
         if !self.interact.isHidden() {
             self.interact.setFrame(NSRect::new(NSPoint::new(PAD, address_y - 2.0), NSSize::new(w - 2.0 * PAD, 26.0)));
             self.interact_off.setFrame(NSRect::new(NSPoint::new(w - 2.0 * PAD - 72.0, 3.0), NSSize::new(64.0, 20.0)));
@@ -508,6 +519,24 @@ impl Sidebar {
     /// Mengganti latar overlay sesuai tema Space aktif.
     pub fn set_theme(&self, theme: &'static Theme, animate: bool) {
         self.overlay_bg.set_theme(theme, animate);
+        let accent = theme::accent(theme);
+        self.accent.set(accent);
+        self.accent_strip.set_fill(&srgb(accent, 0.9));
+    }
+
+    /// Warna aksen Space aktif (titik tab aktif, nama Space, garis atas).
+    #[allow(dead_code)] // sementara: dipakai baris tab di tahap 3
+    pub fn accent(&self) -> Rgb {
+        self.accent.get()
+    }
+
+    /// Warna garis aksen yang terpasang di layer (untuk pengujian).
+    #[cfg(debug_assertions)]
+    pub fn strip_hex(&self) -> String {
+        self.accent_strip
+            .layer()
+            .and_then(|l| l.backgroundColor())
+            .map_or("-".into(), |c| crate::paint::hex_alpha(&c).0)
     }
 
     /// Menggambar ulang pemilih Space di bagian bawah sidebar.
@@ -589,12 +618,7 @@ impl Sidebar {
             pill.set_toggled(is_active, Some(&NSColor::colorWithWhite_alpha(1.0, 0.22)));
 
             let preset = theme::theme(&space.theme);
-            let dot_color = NSColor::colorWithSRGBRed_green_blue_alpha(
-                f64::from(preset.dot[0]) / 255.0,
-                f64::from(preset.dot[1]) / 255.0,
-                f64::from(preset.dot[2]) / 255.0,
-                1.0,
-            );
+            let dot_color = srgb(preset.dot, 1.0);
             if collapsed {
                 let dot_side = 9.0;
                 let dot = PaintView::fill(mtm, &dot_color, dot_side / 2.0);

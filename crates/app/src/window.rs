@@ -383,6 +383,12 @@ impl Ui {
         self.card.show_toast_for(text, 1.8);
     }
 
+    /// Tema Space jendela ini (sumber warna aksen command bar dan kartu).
+    #[allow(dead_code)] // sementara: dipakai command bar di tahap 6
+    pub fn theme(&self) -> &'static Theme {
+        self.backdrop.theme()
+    }
+
     pub fn set_theme(&self, theme: &'static Theme, animate: bool) {
         self.backdrop.set_theme(theme, animate);
         self.sidebar.set_theme(theme, animate);
@@ -462,6 +468,12 @@ impl Ui {
     #[cfg(debug_assertions)]
     pub fn backdrop_info(&self) -> String {
         self.backdrop.layer_info()
+    }
+
+    /// Warna chrome yang terpasang di layer (pengait uji `chrome_colors`).
+    #[cfg(debug_assertions)]
+    pub fn chrome_colors(&self) -> serde_json::Value {
+        serde_json::json!({ "backdrop": self.backdrop.layer_hex(), "strip": self.sidebar.strip_hex() })
     }
 
     #[cfg(debug_assertions)]
