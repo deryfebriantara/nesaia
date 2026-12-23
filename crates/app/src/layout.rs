@@ -24,7 +24,7 @@ pub const OVERLAY_TOP: f64 = 2.0;
 /// Ubin favorit: lebar minimal, jarak antarubin, dan tinggi.
 pub const TILE_MIN: f64 = 44.0;
 pub const TILE_GAP: f64 = 6.0;
-pub const TILE_HEIGHT: f64 = 40.0;
+pub const TILE_HEIGHT: f64 = 34.0;
 
 /// Pusat baris tombol atas sidebar, diukur dari tepi atas sidebar.
 /// `lights_center`: pusat tombol jendela dari tepi atas jendela (None kalau

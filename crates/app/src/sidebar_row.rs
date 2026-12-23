@@ -6,10 +6,11 @@
 use crate::actions::ActionTarget;
 use crate::icons::{self, SpinnerView};
 use crate::layout::TILE_HEIGHT;
+use crate::paint::{PaintView, srgb};
 use browser_core::sidebar::RowInfo;
 use browser_core::spaces_file::SpaceMeta;
 use browser_core::tabs::TabKind;
-use browser_core::theme::SECONDARY_ALPHA;
+use browser_core::theme::{Rgb, SECONDARY_ALPHA};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
@@ -31,6 +32,30 @@ pub enum RowStyle {
     Tile,
 }
 
+/// Tampilan latar satu baris/ubin: alpha isi putih, alpha garis tepi, apakah
+/// garis tepinya berwarna aksen, dan apakah titik aksen di kiri ditampilkan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowLook {
+    pub fill: f64,
+    pub border: f64,
+    pub accent_border: bool,
+    pub accent_dot: bool,
+}
+
+/// Gaya minimal: baris aktif cukup isi tipis + titik aksen; ubin favorit
+/// berupa garis tepi, yang aktif bergaris aksen. Aktif mengalahkan hover.
+pub fn row_look(style: RowStyle, active: bool, hover: bool) -> RowLook {
+    let (fill, border, accent_border, accent_dot) = match (style, active, hover) {
+        (RowStyle::Row, true, _) => (0.07, 0.0, false, true),
+        (RowStyle::Row, false, true) => (0.04, 0.0, false, false),
+        (RowStyle::Row, false, false) => (0.0, 0.0, false, false),
+        (RowStyle::Tile, true, _) => (0.07, 0.6, true, false),
+        (RowStyle::Tile, false, true) => (0.05, 0.16, false, false),
+        (RowStyle::Tile, false, false) => (0.0, 0.10, false, false),
+    };
+    RowLook { fill, border, accent_border, accent_dot }
+}
+
 /// Konteks Space untuk submenu "Move to Space ▸" pada menu konteks baris tab.
 #[derive(Clone, Copy)]
 pub struct SpaceContext<'a> {
@@ -43,6 +68,9 @@ pub struct RowIvars {
     tile: Cell<bool>,
     active: Cell<bool>,
     hover: Cell<bool>,
+    /// Warna aksen Space (garis tepi ubin aktif dan titik baris aktif).
+    accent: Cell<Rgb>,
+    accent_dot: RefCell<Option<Retained<PaintView>>>,
     close: RefCell<Option<Retained<NSButton>>>,
     glyph: RefCell<Option<Retained<NSImageView>>>,
     title: RefCell<Option<Retained<NSTextField>>>,
@@ -67,32 +95,25 @@ define_class!(
             let Some(layer) = self.layer() else { return };
             let ivars = self.ivars();
             let tile = ivars.tile.get();
-            let (active, hover, base, radius) =
-                if tile { (0.28, 0.18, 0.12, 10.5) } else { (0.22, 0.10, 0.0, 8.5) };
-            let is_active = ivars.active.get();
-            let alpha = if is_active {
-                active
-            } else if ivars.hover.get() {
-                hover
-            } else {
-                base
-            };
-            layer.setCornerRadius(radius);
+            let style = if tile { RowStyle::Tile } else { RowStyle::Row };
+            let look = row_look(style, ivars.active.get(), ivars.hover.get());
+            layer.setCornerRadius(if tile { 10.5 } else { 8.5 });
             // SAFETY: konstanta statis Core Animation.
             layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
-            layer.setBackgroundColor(Some(&NSColor::colorWithWhite_alpha(1.0, alpha).CGColor()));
-            let border = match (tile, is_active, ivars.hover.get()) {
-                (true, true, _) => 0.28,
-                (true, false, true) => 0.20,
-                (true, false, false) => 0.12,
-                (false, true, _) => 0.18,
-                (false, false, _) => 0.0,
-            };
-            if border > 0.0 {
+            layer.setBackgroundColor(Some(&NSColor::colorWithWhite_alpha(1.0, look.fill).CGColor()));
+            if look.border > 0.0 {
+                let color = if look.accent_border {
+                    srgb(ivars.accent.get(), look.border)
+                } else {
+                    NSColor::colorWithWhite_alpha(1.0, look.border)
+                };
                 layer.setBorderWidth(1.0);
-                layer.setBorderColor(Some(&NSColor::colorWithWhite_alpha(1.0, border).CGColor()));
+                layer.setBorderColor(Some(&color.CGColor()));
             } else {
                 layer.setBorderWidth(0.0);
+            }
+            if let Some(dot) = ivars.accent_dot.borrow().as_ref() {
+                dot.setHidden(!look.accent_dot);
             }
         }
 
@@ -321,7 +342,10 @@ impl TabRowView {
                 let image = rounded_icon_view(
                     mtm,
                     icon,
-                    NSRect::new(NSPoint::new(((width - 20.0) / 2.0).round(), 10.0), NSSize::new(20.0, 20.0)),
+                    NSRect::new(
+                        NSPoint::new(((width - 20.0) / 2.0).round(), ((TILE_HEIGHT - 20.0) / 2.0).round()),
+                        NSSize::new(20.0, 20.0),
+                    ),
                     4.5,
                     text_alpha,
                 );
@@ -340,6 +364,11 @@ impl TabRowView {
             }
         } else {
             this.add_row_parts(mtm, row, icon, width, text_alpha, target);
+            let dot = PaintView::fill(mtm, &NSColor::whiteColor(), 2.0);
+            dot.setFrame(NSRect::new(NSPoint::new(3.0, ((ROW_HEIGHT - 4.0) / 2.0).round()), NSSize::new(4.0, 4.0)));
+            dot.setHidden(true);
+            this.addSubview(&dot);
+            *this.ivars().accent_dot.borrow_mut() = Some(dot);
         }
 
         let options = NSTrackingAreaOptions::MouseEnteredAndExited
@@ -479,6 +508,16 @@ impl TabRowView {
         unsafe { app.sendAction_to_from(action, None, Some(self)) };
     }
 
+    /// Mengganti warna aksen Space untuk titik baris aktif dan garis ubin aktif.
+    pub fn set_accent(&self, accent: Rgb) {
+        self.ivars().accent.set(accent);
+        if let Some(dot) = self.ivars().accent_dot.borrow().as_ref() {
+            dot.set_fill(&srgb(accent, 1.0));
+        }
+        let view: &NSView = self;
+        view.setNeedsDisplay(true);
+    }
+
     /// Sama dengan kursor masuk atau keluar dari baris.
     pub fn set_hover(&self, on: bool) {
         self.ivars().hover.set(on);
@@ -512,5 +551,51 @@ impl TabRowView {
         let bounds = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(title.frame().size.width, 1000.0));
         let height = cell.cellSizeForBounds(bounds).height;
         ((height / line).round() as usize).max(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(style: RowStyle, active: bool, hover: bool) -> (f64, f64, bool, bool) {
+        let l = row_look(style, active, hover);
+        (l.fill, l.border, l.accent_border, l.accent_dot)
+    }
+
+    #[test]
+    fn active_row_is_faint_fill_with_accent_dot() {
+        assert_eq!(look(RowStyle::Row, true, false), (0.07, 0.0, false, true));
+    }
+
+    #[test]
+    fn hovered_row_has_faint_fill_only() {
+        assert_eq!(look(RowStyle::Row, false, true), (0.04, 0.0, false, false));
+    }
+
+    #[test]
+    fn idle_row_is_transparent() {
+        assert_eq!(look(RowStyle::Row, false, false), (0.0, 0.0, false, false));
+    }
+
+    #[test]
+    fn active_tile_has_accent_border() {
+        assert_eq!(look(RowStyle::Tile, true, false), (0.07, 0.6, true, false));
+    }
+
+    #[test]
+    fn hovered_tile_has_brighter_outline() {
+        assert_eq!(look(RowStyle::Tile, false, true), (0.05, 0.16, false, false));
+    }
+
+    #[test]
+    fn idle_tile_is_outline_only() {
+        assert_eq!(look(RowStyle::Tile, false, false), (0.0, 0.10, false, false));
+    }
+
+    #[test]
+    fn active_wins_over_hover() {
+        assert_eq!(row_look(RowStyle::Row, true, true), row_look(RowStyle::Row, true, false));
+        assert_eq!(row_look(RowStyle::Tile, true, true), row_look(RowStyle::Tile, true, false));
     }
 }

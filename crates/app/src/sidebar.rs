@@ -522,12 +522,9 @@ impl Sidebar {
         let accent = theme::accent(theme);
         self.accent.set(accent);
         self.accent_strip.set_fill(&srgb(accent, 0.9));
-    }
-
-    /// Warna aksen Space aktif (titik tab aktif, nama Space, garis atas).
-    #[allow(dead_code)] // sementara: dipakai baris tab di tahap 3
-    pub fn accent(&self) -> Rgb {
-        self.accent.get()
+        for shown in self.rows.borrow().iter() {
+            shown.view.set_accent(accent);
+        }
     }
 
     /// Warna garis aksen yang terpasang di layer (untuk pengujian).
@@ -728,6 +725,7 @@ impl Sidebar {
         for (i, row) in model.favorites.iter().enumerate() {
             let (icon, favicon) = row_icon(row, favicons, 20.0);
             let view = TabRowView::new(mtm, row, RowStyle::Tile, &icon, tile_w, space_ctx, target);
+            view.set_accent(self.accent.get());
             let (r, c) = (i / columns, i % columns);
             view.setFrameOrigin(NSPoint::new(
                 PAD + c as f64 * (tile_w + TILE_GAP),
@@ -942,6 +940,7 @@ impl Sidebar {
             for row in rows {
                 let (icon, favicon) = row_icon(row, favicons, 16.0);
                 let view = TabRowView::new(mtm, row, RowStyle::Row, &icon, row_w, space_ctx, target);
+                view.set_accent(self.accent.get());
                 view.setFrameOrigin(NSPoint::new(PAD, *y));
                 self.doc.addSubview(&view);
                 shown.push(ShownRow { info: row.clone(), view, favicon });
