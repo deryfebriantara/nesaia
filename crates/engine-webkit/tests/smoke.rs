@@ -60,19 +60,35 @@ fn youtube_playback(engine: &WebKitEngine) {
     let sink = events.clone();
     let page = engine.create_page(&StoreRef::Default, Box::new(move |e| sink.borrow_mut().push(e)));
     let html = r#"<title>start</title><div class="html5-video-player ad-showing"><video></video>
+        <div id="movie_player"></div>
+        <script>var calls = [], player = document.getElementById('movie_player');
+            player.getPlayerResponse = () => window.ytInitialPlayerResponse;
+            player.loadVideoById = function (id, start) {
+                calls.push(id + '@' + start);
+                calls.push(JSON.parse(JSON.stringify({videoId: id, playbackContext: {contentPlaybackContext: {}}})).params);
+            };</script>
         <button class="ytp-skip-ad-button" onclick="document.title='skipped'">Skip</button></div>
-        <script>var ytInitialPlayerResponse = {"adPlacements":[1],"playerAds":[1],"videoDetails":{"videoId":"abc"}};</script>"#;
+        <script>var ytInitialPlayerResponse = {"adPlacements":[1],"playerAds":[1],"videoDetails":{"videoId":"abc"},"playerConfig":{"playbackStartConfig":{"startSeconds":42}}};</script>"#;
     load_and_wait(&page, &events, html, "https://www.youtube.com/watch?v=abc");
     assert!(!title_becomes(&events, "skipped", Duration::from_secs(2)));
     assert_eq!(evaluate(&page, "document.title").unwrap(), "start");
     assert_eq!(
-        evaluate(&page, "[fetch, XMLHttpRequest.prototype.send, navigator.sendBeacon, console.log, JSON.parse, Response.prototype.json].every(f => String(f).includes('[native code]')) ? 'native' : 'wrapped'").unwrap(),
+        evaluate(&page, "[fetch, XMLHttpRequest.prototype.send, navigator.sendBeacon, console.log, JSON.stringify, JSON.parse, Response.prototype.json].every(f => String(f).includes('[native code]')) ? 'native' : 'wrapped'").unwrap(),
         "native"
     );
     assert_eq!(number(&page, &events, "document.querySelector('video').playbackRate"), Some(1.0));
-    // Data iklan dipangkas dari respons pemutar: data awal halaman, JSON.parse
-    // (XHR), dan Response.json (fetch /youtubei/v1/player).
-    assert_eq!(evaluate(&page, "Object.keys(ytInitialPlayerResponse).join(',')").unwrap(), "videoDetails");
+    // Respons awal beriklan dipangkas, lalu videonya diminta ulang tepat satu
+    // kali di posisi yang sama, tanpa iklan dari server.
+    assert_eq!(evaluate(&page, "Object.keys(ytInitialPlayerResponse).join(',')").unwrap(), "videoDetails,playerConfig");
+    assert_eq!(evaluate(&page, "calls.join(',')").unwrap(), "abc@42,eAFgAQ");
+    // Permintaan pemutar meminta respons tanpa iklan tanpa mengubah objek
+    // halaman; permintaan lain tidak disentuh.
+    assert_eq!(
+        evaluate(&page, "var q = {videoId:'x', playbackContext:{contentPlaybackContext:{}}}; [JSON.parse(JSON.stringify(q)).params, JSON.parse(JSON.stringify({playerRequest:q})).playerRequest.params, q.params, JSON.stringify({a:1}), JSON.stringify([1], null, 1).length].join('|')").unwrap(),
+        "eAFgAQ|eAFgAQ||{\"a\":1}|6"
+    );
+    // Cadangan: iklan yang tetap datang dipangkas dari JSON.parse (XHR) dan
+    // Response.json (fetch /youtubei/v1/player).
     assert_eq!(
         evaluate(&page, r#"Object.keys(JSON.parse('{"adPlacements":[1],"adSlots":[1],"playerAds":[1],"videoDetails":{}}')).join(',')"#).unwrap(),
         "videoDetails"

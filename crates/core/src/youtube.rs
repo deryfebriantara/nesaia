@@ -6,9 +6,9 @@ use url::Url;
 /// Script yang mengembalikan posisi video pertama di halaman (detik), atau null.
 pub const VIDEO_TIME_JS: &str = "(function(){var v=document.querySelector('video');return v?v.currentTime:null;})()";
 
-/// Script pemblokir iklan YouTube: memangkas `adPlacements`, `adSlots`, dan
-/// `playerAds` dari respons pemutar (JSON.parse, Response.json, dan
-/// `ytInitialPlayerResponse`) sehingga iklan tidak pernah dijadwalkan. Harus
+/// Script pemblokir iklan YouTube: meminta respons pemutar tanpa iklan dari
+/// server (`params` di permintaan pemutar), dan memangkas `adPlacements`,
+/// `adSlots`, dan `playerAds` dari respons yang tetap membawa iklan. Harus
 /// dipasang di main world pada awal dokumen; script sendiri yang membatasi diri
 /// ke domain YouTube.
 pub const AD_PRUNE_JS: &str = include_str!("youtube_ad_prune.js");

@@ -1,7 +1,10 @@
-// Pemblokir iklan YouTube: memangkas data iklan (`adPlacements`, `adSlots`,
-// `playerAds`) dari respons pemutar sebelum pemutar membacanya, sehingga iklan
-// video tidak pernah dijadwalkan. Teknik ini sama dengan filter `json-prune`
-// uBlock Origin untuk YouTube.
+// Pemblokir iklan YouTube. Permintaan pemutar diberi `params` yang membuat
+// server menjawab tanpa iklan, jadi tidak ada iklan terjadwal yang hilang dan
+// bisa dikenali anti-adblock. Respons awal yang tertanam di HTML halaman tonton
+// (sudah berisi iklan) dipangkas dan segera diganti dengan permintaan itu.
+//
+// Pemangkasan `adPlacements`, `adSlots`, dan `playerAds` tetap ada sebagai
+// cadangan untuk respons yang tidak lewat permintaan itu (mis. prefetch).
 //
 // Kenapa tidak memblokir request atau mempercepat video iklan:
 // - Video iklan datang dari host yang sama dengan video utama (googlevideo.com),
@@ -17,6 +20,8 @@
   if (!/(^|\.)(youtube\.com|youtube-nocookie\.com)\.?$/i.test(location.hostname)) return;
 
   var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds'];
+  var NO_ADS_PARAMS = 'eAFgAQ';
+  var assign = Object.assign;
   var hasOwn = Object.prototype.hasOwnProperty;
   var isArray = Array.isArray;
   var reflectApply = Reflect.apply;
@@ -34,6 +39,10 @@
         try { delete obj[AD_KEYS[i]]; } catch (e) {}
       }
     }
+  }
+
+  function hasAds(obj) {
+    return isObject(obj) && AD_KEYS.some(function (key) { return hasOwn.call(obj, key); });
   }
 
   function isShortsAd(entry) {
@@ -94,6 +103,63 @@
     });
   }
 
+  // Minta respons pemutar tanpa iklan sejak dari server. Objek milik halaman
+  // tidak diubah: yang diserialisasi adalah salinannya.
+  function withoutAds(body) {
+    if (!isObject(body)) return body;
+    if (isObject(body.playerRequest)) {
+      var inner = withoutAds(body.playerRequest);
+      return inner === body.playerRequest ? body : assign({}, body, { playerRequest: inner });
+    }
+    var playback = body.playbackContext;
+    if (!isObject(playback) || !isObject(playback.contentPlaybackContext)) return body;
+    requested = body.videoId;
+    return assign({}, body, { params: NO_ADS_PARAMS });
+  }
+
+  var stringify = JSON.stringify;
+  try {
+    defineProperty(JSON, 'stringify', {
+      value: new Proxy(stringify, {
+        apply: function (target, thisArg, args) {
+          if (args.length) args[0] = withoutAds(args[0]);
+          return reflectApply(target, thisArg, args);
+        },
+      }),
+      writable: true, configurable: true, enumerable: false,
+    });
+  } catch (e) {}
+
+  // Meminta ulang video dari respons awal begitu pemutar siap. Panggilan yang
+  // terlalu dini bisa diabaikan pemutar, jadi diulang sampai permintaannya
+  // benar-benar terlihat, paling banyak tiga kali. Berhenti bila pengguna
+  // pindah video.
+  var requested = null;
+  function requestAgain(response) {
+    var id = isObject(response.videoDetails) && response.videoDetails.videoId;
+    if (!id) return;
+    var config = isObject(response.playerConfig) && response.playerConfig.playbackStartConfig;
+    var start = (isObject(config) && Number(config.startSeconds)) || 0;
+    var ticks = 0, calls = 0, lastCall = 0;
+    var timer = setInterval(function () {
+      ticks++;
+      if (requested === id || ticks > 1200 || new URLSearchParams(location.search).get('v') !== id) {
+        return clearInterval(timer);
+      }
+      var player = document.getElementById('movie_player');
+      if (!player || typeof player.loadVideoById !== 'function' || typeof player.getPlayerResponse !== 'function') return;
+      // Tunggu sampai pemutar memuat respons awal; tanpa itu playlist
+      // menganggap videonya gagal dan melompat ke video berikutnya.
+      var current = player.getPlayerResponse();
+      if (!isObject(current) || !isObject(current.videoDetails)) return;
+      if (calls && ticks - lastCall < 40) return;
+      if (calls >= 3) return clearInterval(timer);
+      calls++;
+      lastCall = ticks;
+      player.loadVideoById(id, start);
+    }, 25);
+  }
+
   // Data pemutar awal ditulis sebagai literal di script inline
   // (`var ytInitialPlayerResponse = {...}`), tidak lewat JSON.parse. Setter
   // ini dipanggil oleh penugasan itu dan memangkas objeknya.
@@ -103,7 +169,12 @@
       configurable: true,
       enumerable: true,
       get: function () { return initial; },
-      set: function (value) { initial = prune(value); },
+      set: function (value) {
+        // Di halaman tonton, respons awal beriklan dibuang utuh supaya
+        // halaman memintanya sendiri lewat permintaan tanpa iklan di atas.
+        if (location.pathname === '/watch' && hasAds(value)) requestAgain(value);
+        initial = prune(value);
+      },
     });
   } catch (e) {}
 })();
