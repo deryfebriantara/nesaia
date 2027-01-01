@@ -87,6 +87,14 @@ fn youtube_playback(engine: &WebKitEngine) {
         evaluate(&page, "var q = {videoId:'x', playbackContext:{contentPlaybackContext:{}}}; [JSON.parse(JSON.stringify(q)).params, JSON.parse(JSON.stringify({playerRequest:q})).playerRequest.params, q.params, JSON.stringify({a:1}), JSON.stringify([1], null, 1).length].join('|')").unwrap(),
         "eAFgAQ|eAFgAQ||{\"a\":1}|6"
     );
+    // Jawaban tanpa iklan membawa `muteOnStart`: dihapus supaya video bersuara.
+    // Pratinjau (params YAHIAQ) dan video yang tidak diminta script tetap mute.
+    assert_eq!(
+        evaluate(&page, r#"var ask = (id, params) => JSON.parse(JSON.stringify({videoId:id, params:params, playbackContext:{contentPlaybackContext:{}}})).params;
+            var mute = id => JSON.parse(JSON.stringify({videoDetails:{videoId:id}, playerConfig:{audioConfig:{muteOnStart:true}}})).playerConfig.audioConfig.muteOnStart;
+            [ask('n1'), mute('n1'), ask('p1','YAHIAQGi'), mute('p1'), mute('other'), ask('n1','YAHIAQGi'), mute('n1')].join('|')"#).unwrap(),
+        "eAFgAQ||YAHIAQGi|true|true|YAHIAQGi|true"
+    );
     // Cadangan: iklan yang tetap datang dipangkas dari JSON.parse (XHR) dan
     // Response.json (fetch /youtubei/v1/player).
     assert_eq!(

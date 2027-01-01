@@ -21,6 +21,7 @@
 
   var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds'];
   var NO_ADS_PARAMS = 'eAFgAQ';
+  var PREVIEW_PARAMS = 'YAHIAQ';
   var assign = Object.assign;
   var hasOwn = Object.prototype.hasOwnProperty;
   var isArray = Array.isArray;
@@ -31,9 +32,20 @@
     return v !== null && typeof v === 'object';
   }
 
+  // Video yang diminta dengan NO_ADS_PARAMS. Server menjawabnya dengan
+  // `muteOnStart`, sehingga setiap video baru mulai tanpa suara.
+  var adFree = Object.create(null);
+
+  function keepSound(obj) {
+    var id = isObject(obj.videoDetails) && obj.videoDetails.videoId;
+    var audio = isObject(obj.playerConfig) && obj.playerConfig.audioConfig;
+    if (id && adFree[id] && isObject(audio)) delete audio.muteOnStart;
+  }
+
   // Menghapus kunci iklan dari satu objek respons pemutar.
   function strip(obj) {
     if (!isObject(obj)) return;
+    keepSound(obj);
     for (var i = 0; i < AD_KEYS.length; i++) {
       if (hasOwn.call(obj, AD_KEYS[i])) {
         try { delete obj[AD_KEYS[i]]; } catch (e) {}
@@ -113,7 +125,13 @@
     }
     var playback = body.playbackContext;
     if (!isObject(playback) || !isObject(playback.contentPlaybackContext)) return body;
+    // Pratinjau saat kursor di atas video memang harus tanpa suara.
+    if (typeof body.params === 'string' && body.params.indexOf(PREVIEW_PARAMS) === 0) {
+      delete adFree[body.videoId];
+      return body;
+    }
     requested = body.videoId;
+    adFree[body.videoId] = true;
     return assign({}, body, { params: NO_ADS_PARAMS });
   }
 
