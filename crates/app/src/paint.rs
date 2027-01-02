@@ -35,6 +35,10 @@ pub type DropHandler = Rc<dyn Fn(DropPhase, NSPoint) -> bool>;
 /// Penangan kursor masuk (`true`) atau keluar (`false`) dari view.
 pub type HoverHandler = Rc<dyn Fn(bool)>;
 
+/// Penangan gulir trackpad atau mouse. `true` berarti event sudah dipakai dan
+/// tidak diteruskan ke penggulir.
+pub type ScrollHandler = Rc<dyn Fn(&NSEvent) -> bool>;
+
 /// Ruang di sekitar kartu untuk bayangannya (wadah kartu sebesar ini lebih lebar).
 pub const SHADOW_MARGIN: f64 = 20.0;
 
@@ -50,6 +54,7 @@ pub struct PaintIvars {
     flipped: Cell<bool>,
     drop: RefCell<Option<DropHandler>>,
     hover: RefCell<Option<HoverHandler>>,
+    scroll: RefCell<Option<ScrollHandler>>,
 }
 
 /// Warna sRGB dari komponen 0–255 dengan alpha tertentu.
@@ -148,6 +153,14 @@ define_class!(
             let handler = self.ivars().hover.borrow().clone();
             if let Some(handler) = handler {
                 handler(false);
+            }
+        }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            let handler = self.ivars().scroll.borrow().clone();
+            if !handler.is_some_and(|handler| handler(event)) {
+                let _: () = unsafe { msg_send![super(self), scrollWheel: event] };
             }
         }
     }
@@ -283,6 +296,11 @@ impl PaintView {
     fn drag_update(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
         let point = self.convertPoint_fromView(sender.draggingLocation(), None);
         if self.call_drop(DropPhase::Update, point) { NSDragOperation::Move } else { NSDragOperation::None }
+    }
+
+    /// Menawarkan event gulir di view ini (dan anaknya) ke `handler` lebih dulu.
+    pub fn set_scroll_handler(&self, handler: ScrollHandler) {
+        *self.ivars().scroll.borrow_mut() = Some(handler);
     }
 
     /// Memanggil `handler(true)` saat kursor masuk ke view dan `handler(false)` saat keluar.

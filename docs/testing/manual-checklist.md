@@ -181,6 +181,8 @@ Reopen the browser with the new build (⌘Q, then `open dist/my-browser.app`). H
 - [ ] The sidebar button in the top row hides the sidebar; in the floating overlay the same button keeps it open
 - [ ] Clicking the address in the sidebar opens the wide address bar over the page with the full URL and suggestions below; it looks right on light and dark pages and closes after Enter, a click anywhere outside it (page, sidebar, back/reload), or a tab switch; reopening it shows the tab's address, not abandoned text
 - [ ] With the sidebar hidden, ⌘L and ⌘T bring it in as an overlay with the wide address bar focused; it stays while typing and hides after Enter or a click outside the bar (Escape alone keeps editing)
+- [ ] **Page swipe:** after following a few links, a two-finger swipe right on the page goes Back and left goes Forward, with the page following the fingers; a page that scrolls sideways (a wide table or carousel) scrolls first
+- [ ] **Sidebar swipe:** a two-finger swipe left or right on the tab list, address, or Space switcher moves one Space and stops at the first and last Space; scrolling the tab list up and down still feels normal, including the bounce; also try it in the floating sidebar
 - [ ] ⌘S hides the sidebar (window buttons hide too); resting the pointer on the left edge slides it in as a floating panel; moving away hides it again; with Reduce Motion on, it appears without sliding
 - [ ] Dragging the sidebar's right edge resizes it (200–360 pt); the width and the hidden state survive a relaunch
 - [ ] Allow Claude to Interact on: orange outline around the card and a "Claude can interact" pill with Turn Off in the sidebar

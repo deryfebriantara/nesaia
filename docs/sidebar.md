@@ -49,7 +49,9 @@ You can stay signed in to different accounts on the same site in Personal and Wo
 
 ### Switching Spaces
 
-Switch Spaces by clicking a pill in the Space switcher at the bottom of the sidebar, pressing **⌃1–⌃9** (the n-th Space), pressing **⌘⌥← / ⌘⌥→** (previous or next Space), choosing a Space from the **Spaces** menu, or picking **Switch to Space \<name\>** (or an open tab from another Space) in the Command bar.
+Switch Spaces by clicking a pill in the Space switcher at the bottom of the sidebar, pressing **⌃1–⌃9** (the n-th Space), pressing **⌘⌥← / ⌘⌥→** (previous or next Space), swiping left or right with two fingers anywhere on the sidebar, choosing a Space from the **Spaces** menu, or picking **Switch to Space \<name\>** (or an open tab from another Space) in the Command bar.
+
+One swipe moves one Space and stops at the first and last Space; the keyboard shortcuts wrap around. Scrolling the tab list up and down works as before. Private windows have a single Space, so the sidebar swipe does nothing there.
 
 Switching restores that Space's last active tab (or shows the empty state if it has no tabs), cross-fades the background gradient (skipped when **Reduce Motion** is on), and announces the Space name in VoiceOver.
 
@@ -133,6 +135,8 @@ Nothing you type is sent to a search engine until you press `Enter`.
 | ⌃⇥, ⌃⇧⇥ | Next or previous tab in the current Space's sidebar order |
 | ⌃1–⌃9 | Switch to Space n (if Mission Control takes these, use ⌘⌥← / ⌘⌥→) |
 | ⌘⌥←, ⌘⌥→ | Previous or next Space |
+| Two-finger swipe on the sidebar | Left for the next Space, right for the previous one |
+| Two-finger swipe on the page | Right for Back, left for Forward |
 
 Pages that handle ⌘S themselves (editors such as code-server) get the key first, as in other browsers.
 

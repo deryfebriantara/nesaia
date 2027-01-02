@@ -2003,6 +2003,7 @@ fn main() {
     let sink = events.clone();
     let page = engine.create_page(&StoreRef::Default, Box::new(move |e| sink.borrow_mut().push(e)));
 
+    assert!(page.swipe_navigation(), "swipe Back/Forward seharusnya aktif di setiap halaman");
     page.load(&url);
     assert!(events.borrow().is_empty(), "event tidak boleh dikirim sinkron dari dalam load()");
     println!("ok: tidak ada event sinkron");

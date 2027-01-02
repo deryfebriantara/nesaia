@@ -24,6 +24,7 @@ pub mod sidebar;
 pub mod sleep;
 pub mod spaces_file;
 pub mod suggest;
+pub mod swipe;
 pub mod tabs;
 pub mod theme;
 pub mod updater;

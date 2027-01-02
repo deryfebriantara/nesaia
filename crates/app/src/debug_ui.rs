@@ -258,6 +258,30 @@ pub fn handle(state: &Rc<AppState>, action: &str, text: Option<&str>) -> Control
             out["switched"] = json!(switched);
             ok(out)
         }
+        // "<x>,<y>:<dx>,<dy>" (koordinat jendela): satu gestur trackpad dua jari
+        // (awal, 10 langkah, akhir) ke view di titik itu, lewat scrollWheel: sungguhan.
+        "swipe" => {
+            let pair = |s: &str| {
+                let (a, b) = s.split_once(',')?;
+                Some((a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?))
+            };
+            let Some(((x, y), (dx, dy))) =
+                text.unwrap_or_default().split_once(':').and_then(|(at, by)| Some((pair(at)?, pair(by)?)))
+            else {
+                return err("format: <x>,<y>:<dx>,<dy>");
+            };
+            let Some(content) = state.ui.window.contentView() else { return err("jendela tanpa isi") };
+            let Some(view) = content.hitTest(objc2_foundation::NSPoint::new(x, y)) else {
+                return err("tidak ada view di titik itu");
+            };
+            // Nilai CGScrollPhase: 1 mulai, 2 berubah, 4 selesai.
+            let steps = std::iter::once((1, 0.0, 0.0)).chain((0..10).map(|_| (2, dx / 10.0, dy / 10.0)));
+            for (phase, dx, dy) in steps.chain(std::iter::once((4, 0.0, 0.0))) {
+                let Some(event) = scroll_event(phase, dx, dy) else { return err("event gulir tidak bisa dibuat") };
+                view.scrollWheel(&event);
+            }
+            ok(json!({"view": view.class().name().to_string_lossy()}))
+        }
         "window_layout" => ok(window_layout(state)),
         // Warna chrome terpasang; "private" = jendela privat pertama, selain itu jendela utama.
         "chrome_colors" => {
@@ -402,6 +426,14 @@ pub fn handle(state: &Rc<AppState>, action: &str, text: Option<&str>) -> Control
         }
         _ => err("aksi debug_ui tidak dikenal"),
     }
+}
+
+/// Event gulir trackpad sintetis dengan tahap `phase` (nilai CGScrollPhase).
+fn scroll_event(phase: i64, dx: f64, dy: f64) -> Option<objc2::rc::Retained<objc2_app_kit::NSEvent>> {
+    use objc2_core_graphics::{CGEvent, CGEventField, CGScrollEventUnit};
+    let event = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Pixel, 2, dy as i32, dx as i32, 0)?;
+    CGEvent::set_integer_value_field(Some(&event), CGEventField::ScrollWheelEventScrollPhase, phase);
+    objc2_app_kit::NSEvent::eventWithCGEvent(&event)
 }
 
 fn views(root: &objc2_app_kit::NSView) -> Vec<objc2::rc::Retained<objc2_app_kit::NSView>> {

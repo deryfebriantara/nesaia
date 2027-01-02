@@ -105,3 +105,14 @@ The first measurement of stage 1 used **89.0 MB**. `footprint` showed 44 MB of I
 - **Local full-screen canvas animation at 60 fps:** the `main` test window was apparently covered, so WebKit paused the animation (0% WebContent). For stage 1 the app used 1.4–2.8% and WebContent 1.3–2.8%.
 
 A manual comparison with both windows visible is in the manual checklist.
+
+## Swipe back/forward (2027-01-02)
+
+Turning on `allowsBackForwardNavigationGestures` makes WebKit keep a snapshot of visited pages for the swipe animation. Debug builds without and with the gesture, one tab opening local pages (a 1100×800 noise canvas) one after another, app process measured with `footprint`:
+
+| Pages opened | App process, without | App process, with | Reclaimable IOSurface, with |
+|---|---|---|---|
+| 20 (3 runs) | 33, 33, 32 MB | 41, 41, 41 MB | 112, 50, 12 MB |
+| 60 (2 runs) | 34, 33 MB | 41, 42 MB | 408, 311 MB |
+
+The app process grows by about 8 MB and does not keep growing with more pages. The snapshots are reclaimable: macOS can take that memory back when it needs it, and it does not count toward the physical footprint. WebContent varied too much between runs (38–68 MB) to compare.

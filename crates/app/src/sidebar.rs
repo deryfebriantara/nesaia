@@ -10,11 +10,12 @@ use crate::layout::CARD_RADIUS;
 use crate::layout::{
     Frame, SPACE_GAP, SidebarMode, TILE_GAP, TILE_HEIGHT, insertion_index, space_pill_widths, tile_columns,
 };
-use crate::paint::{DropPhase, PaintView, srgb};
+use crate::paint::{DropPhase, PaintView, ScrollHandler, srgb};
 use crate::sidebar_row::{ROW_HEIGHT, RowStyle, SpaceContext, TabRowView};
 use crate::state::AppState;
 use browser_core::sidebar::{RowInfo, SidebarModel};
 use browser_core::spaces_file::SpaceMeta;
+use browser_core::swipe::{SwipeOutcome, SwipePhase, SwipeTracker};
 use browser_core::tabs::TabKind;
 use browser_core::theme::{self, Rgb, SECONDARY_ALPHA, Theme};
 use objc2::rc::Retained;
@@ -22,9 +23,9 @@ use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
-    NSImage, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName,
-    NSScrollView, NSStringDrawing, NSTextField,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventPhase, NSFont, NSFontAttributeName,
+    NSForegroundColorAttributeName, NSImage, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSScrollView, NSStringDrawing, NSTextField,
 };
 use objc2_foundation::{
     NSAttributedString, NSDictionary, NSMutableAttributedString, NSNumber, NSPoint, NSRect, NSSize, NSString,
@@ -818,6 +819,28 @@ impl Sidebar {
         }
     }
 
+    /// Swipe dua jari mendatar di mana pun di sidebar berpindah Space. Daftar tab
+    /// memasang penangannya sendiri karena penggulirnya menelan event gulir.
+    pub fn install_swipe(&self, state: Weak<AppState>) {
+        let tracker = Rc::new(RefCell::new(SwipeTracker::default()));
+        let handler: ScrollHandler = Rc::new(move |event| {
+            let Some(phase) = swipe_phase(event) else { return false };
+            let outcome = tracker.borrow_mut().feed(phase, event.scrollingDeltaX(), event.scrollingDeltaY());
+            match outcome {
+                SwipeOutcome::Pass => false,
+                SwipeOutcome::Consume => true,
+                SwipeOutcome::Switch { forward } => {
+                    if let Some(state) = state.upgrade() {
+                        state.swipe_space(forward);
+                    }
+                    true
+                }
+            }
+        });
+        self.view.set_scroll_handler(handler.clone());
+        self.doc.set_scroll_handler(handler);
+    }
+
     fn drop_event(&self, state: &Rc<AppState>, region: DropRegion, phase: DropPhase, point: NSPoint) -> bool {
         let (kind, at) = self.drop_target(region, point);
         match phase {
@@ -1022,6 +1045,23 @@ impl Sidebar {
     #[cfg(debug_assertions)]
     pub fn rows(&self) -> std::cell::Ref<'_, Vec<ShownRow>> {
         self.rows.borrow()
+    }
+}
+
+/// Tahap gestur trackpad dari event gulir. `None` untuk roda mouse biasa
+/// (tanpa tahap) dan untuk jari yang baru menempel.
+fn swipe_phase(event: &NSEvent) -> Option<SwipePhase> {
+    let phase = event.phase();
+    if phase.contains(NSEventPhase::Began) {
+        Some(SwipePhase::Began)
+    } else if phase.contains(NSEventPhase::Changed) {
+        Some(SwipePhase::Changed)
+    } else if phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled) {
+        Some(SwipePhase::Ended)
+    } else if !event.momentumPhase().is_empty() {
+        Some(SwipePhase::Momentum)
+    } else {
+        None
     }
 }
 

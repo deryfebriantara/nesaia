@@ -1273,6 +1273,19 @@ fn tab_ids_are_globally_unique_across_all_spaces() {
 }
 
 #[test]
+fn adjacent_space_stops_at_both_ends() {
+    let (mut b, _log, t0) = setup(Some(&SpacesFile::default_spaces()));
+    assert!(!b.adjacent_space(false, t0));
+    assert_eq!(b.active_space_index(), 0);
+    assert!(b.adjacent_space(true, t0));
+    assert_eq!(b.active_space_index(), 1);
+    assert!(!b.adjacent_space(true, t0));
+    assert_eq!(b.active_space_index(), 1);
+    assert!(b.adjacent_space(false, t0));
+    assert_eq!(b.active_space_index(), 0);
+}
+
+#[test]
 fn switch_space_preserves_last_active_tab_and_emits_ui_changes() {
     let initial = SpacesFile::default_spaces();
     let (mut b, _log, t0) = setup(Some(&initial));

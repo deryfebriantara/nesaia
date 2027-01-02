@@ -409,6 +409,8 @@ impl AppState {
             }
         });
         state.ui.sidebar.install_drops(Rc::downgrade(&state));
+        // Hanya jendela utama: jendela privat cuma punya satu Space.
+        state.ui.sidebar.install_swipe(Rc::downgrade(&state));
         state.install_window_hooks();
         register_primary(&state);
         // Ikon situs yang tidak lagi ada di tab atau riwayat (mis. riwayat
@@ -1173,6 +1175,20 @@ impl AppState {
         let switched = self.browser.borrow_mut().prev_space(Instant::now());
         self.refresh();
         switched
+    }
+
+    /// Swipe di sidebar. Dijalankan di putaran run loop berikutnya, karena
+    /// pindah Space membuang view yang mungkin sedang menangani event gulirnya.
+    pub fn swipe_space(&self, forward: bool) {
+        let me = self.me.clone();
+        let block = RcBlock::new(move || {
+            if let Some(state) = me.upgrade() {
+                state.browser.borrow_mut().adjacent_space(forward, Instant::now());
+                state.refresh();
+            }
+        });
+        // SAFETY: dijadwalkan dari main thread ke run loop main thread.
+        unsafe { NSRunLoop::mainRunLoop().performBlock(&block) };
     }
 
     fn guard_newer_spaces(&self) -> bool {

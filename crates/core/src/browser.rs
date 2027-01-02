@@ -623,6 +623,12 @@ impl<E: Engine> Browser<E> {
         self.switch_space((self.active_space + self.spaces.len() - 1) % self.spaces.len(), now)
     }
 
+    /// Swipe di sidebar: Space di sebelahnya, berhenti di ujung (tidak melingkar).
+    pub fn adjacent_space(&mut self, forward: bool, now: Instant) -> bool {
+        let index = if forward { Some(self.active_space + 1) } else { self.active_space.checked_sub(1) };
+        index.is_some_and(|index| self.switch_space(index, now))
+    }
+
     /// Membuat Space baru dengan website data store teridentifikasi (UUID baru).
     /// Mengembalikan `None` kalau nama kosong.
     pub fn create_space(&mut self, name: &str, theme: &str, now: Instant) -> Option<u64> {

@@ -251,6 +251,8 @@ impl WebKitPage {
             );
             unsafe {
                 webview.setInspectable(inspectable);
+                // Swipe dua jari di halaman: Back/Forward dengan animasi bawaan WebKit.
+                webview.setAllowsBackForwardNavigationGestures(true);
             }
 
             let busy: Rc<Cell<usize>> = Rc::default();
@@ -301,6 +303,11 @@ impl WebKitPage {
     /// Apakah Safari Web Inspector diizinkan terhubung ke halaman ini.
     pub fn is_inspectable(&self) -> bool {
         unsafe { self.webview.isInspectable() }
+    }
+
+    /// Apakah swipe dua jari di halaman berpindah Back/Forward.
+    pub fn swipe_navigation(&self) -> bool {
+        unsafe { self.webview.allowsBackForwardNavigationGestures() }
     }
 
     /// Faktor perbesaran halaman saat ini (`1.0` = 100%).
